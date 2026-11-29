@@ -587,7 +587,7 @@ function register(bot, nftService, env = process.env, live = false) {
       const winnerWallet = raid?.state === 'defeated' ? engine.prizes(raid.id).find(prize => prize.kind === 'beast')?.recipient : undefined
       return reply(200, { status: raid?.state ?? 'none', post: raid?.post, winnerWallet })
     }
-    if (schedule && action === 'list-scheduled') return reply(200, { jobs: schedule.list().map(({template,...job}) => ({...job, name: JSON.parse(template).name, beast: JSON.parse(template).beast})) })
+    if (schedule && action === 'list-scheduled') { try { return reply(200, { jobs: schedule.list().map(({template,...job}) => ({...job, name: JSON.parse(template).name, beast: JSON.parse(template).beast})) }) } catch (error) { console.error('Raid schedule list failed:', error?.code || error?.name); return reply(503, {error:'Schedule storage unavailable.'}) } }
     if (schedule && action === 'cancel-scheduled') return reply(schedule.cancel(input.id) ? 200 : 409, { status: 'cancel-requested' })
     if (action !== 'launch' && !(schedule && action === 'schedule')) return reply(400, { error: 'Invalid raid action.' })
     const { id, name, beast, hp, durationMinutes, live, defeated } = input
@@ -614,7 +614,7 @@ function register(bot, nftService, env = process.env, live = false) {
       try {
         const job = schedule.save(id, artwork, input.starts, input.announcementHours ?? null)
         return reply(200, { status: 'scheduled', id: job.id, starts: job.starts, announces: job.announces })
-      } catch { return reply(400, { error: 'Invalid or duplicate schedule.' }) }
+      } catch (error) { const message = error?.message || ''; const validation = ['Invalid schedule','Announcement time is in the past'].includes(message); console.error('Raid schedule save failed:', error?.code || error?.name || 'Error'); return reply(validation ? 400 : 409, { error: validation ? message : 'Schedule could not be saved. Check scheduled raids before retrying.' }) }
     }
     const result = await launchOnce('web-' + id, artwork)
     return reply(result.status === 'posted' ? 200 : 409, result)
