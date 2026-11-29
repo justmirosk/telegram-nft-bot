@@ -139,7 +139,7 @@ function startPublisher(bot, env = process.env, handleRaid, handleLiveRaid) {
       let input;
       try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
       catch { return reply(400, { error: 'Invalid JSON' }); }
-      if (raidRequest) return await raidHandler(input, reply);
+      if (raidRequest) { try { return await raidHandler(input, reply); } catch (error) { console.error('Raid request exception:', ['schedule','list-scheduled','cancel-scheduled','stage-artwork','launch'].includes(input?.action) ? input.action : 'other', error?.name, error?.code || '', String(error?.stack || '').split('\n').slice(1,4).join('\n')); if (!res.headersSent) return reply(500, { error: 'Raid server exception; check scheduled raids before retrying.' }); return; } }
       if (req.url === '/mcp') return await handleMcp(req, res, input);
       return await publish(input, reply);
     } catch {
