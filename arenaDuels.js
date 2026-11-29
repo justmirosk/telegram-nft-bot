@@ -48,7 +48,7 @@ function registerArenaDuels(bot, { env = process.env, fetcher = fetch, linkedWal
       if (msg.from.id === opponent.from.id) return await reply('Choose another player to challenge.');
       const [wallet, opponentWallet] = await Promise.all([linkedWallet(String(msg.from.id)), linkedWallet(String(opponent.from.id))]);
       if (!wallet) return await reply('Link your Telegram in BeaniScrolls to enter the Arena.');
-      if (!opponentWallet) return await reply('This player hasn’t linked Telegram to BeaniScrolls yet.');
+      if (!opponentWallet) return await reply('This player hasn’t set up a Beast for Telegram duels yet.');
       const response = await fetcher(origin + '/api/beast-arena/telegram-duel', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45000), headers: { Authorization: 'Bearer ' + env.PUBLISH_API_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ wallet, opponentWallet, telegramUserId: String(msg.from.id), opponentTelegramUserId: String(opponent.from.id), requestKey }) });
       const data = await response.json();
       if (!response.ok) return await reply(data.error || 'The Arena is busy. Try again shortly.');
