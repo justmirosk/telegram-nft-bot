@@ -16,6 +16,7 @@ const tribeNames = { avira: 'Avirai', polaris: 'Polarim', binara: 'Binarai', sol
 function retainUploadedArtwork(template, dbFile, publisherDir) {
   const dir = join(dirname(dbFile), 'boss-raid-artwork')
   const artwork = { ...template }
+  const consumed = new Set()
   for (const stage of ['attacking', 'wounded', 'defeated']) {
     const match = /^upload:([a-zA-Z0-9_-]{8,100})$/.exec(artwork[stage])
     if (!match) continue
@@ -32,7 +33,9 @@ function retainUploadedArtwork(template, dbFile, publisherDir) {
       renameSync(temporary, file)
     }
     artwork[stage] = file
+    consumed.add(id)
   }
+  for (const id of consumed) { try { createImageUploads(publisherDir).remove(id) } catch (e) { console.warn('Raid upload cleanup:', e.code || e.name) } }
   return artwork
 }
 
