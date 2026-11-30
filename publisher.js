@@ -24,8 +24,31 @@ function startPublisher(bot, env = process.env, handleRaid, handleLiveRaid) {
   const secretHash = crypto.createHash('sha256').update(`Bearer ${key}`).digest();
   const uploads = require('./imageUploads').createImageUploads(dir);
   const cleanUploads = () => { try { uploads.cleanup(); } catch (e) { console.warn('Upload housekeeping:', e.code || e.name); } };
+  function storageReport() {
+    try {
+      const root = path.resolve(dir);
+      const mount = root === '/data' || root.startsWith('/data/') ? '/data' : root;
+      const stat = fs.statfsSync(mount);
+      const total = stat.blocks * stat.bsize;
+      const used = total - stat.bavail * stat.bsize;
+      function bytes(p) {
+        const st = fs.lstatSync(p);
+        if (st.isSymbolicLink()) return 0;
+        if (!st.isDirectory()) return st.size;
+        return fs.readdirSync(p).reduce((n, entry) => n + bytes(path.join(p, entry)), 0);
+      }
+      const categories = {};
+      for (const entry of fs.readdirSync(mount)) {
+        const category = /\.sqlite|\.db(?:-|$)/i.test(entry) ? 'database' : entry.endsWith('.json') ? 'receipts' : entry === 'image-uploads' || entry === 'boss-raid-artwork' ? entry : 'other';
+        categories[category] = (categories[category] || 0) + bytes(path.join(mount, entry));
+      }
+      console.info('Storage inventory:', JSON.stringify({ total, used, categories }));
+      if (total && used / total >= 0.8) console.warn('Persistent storage above 80 percent');
+    } catch (e) { console.warn('Storage inventory unavailable:', e.code || e.name); }
+  }
   cleanUploads();
-  setInterval(cleanUploads, 3600000).unref();
+  storageReport();
+  setInterval(() => { cleanUploads(); storageReport(); }, 3600000).unref();
   const publish = async (input, reply) => {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return reply(400, { error: 'Invalid request' });
   const stagedImageId = input.image_upload_id;
