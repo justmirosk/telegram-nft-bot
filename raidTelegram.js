@@ -542,7 +542,13 @@ function register(bot, nftService, env = process.env, live = false) {
             try {
               await bot.sendPhoto(chat, photoSource(draft.attacking), {
                 ...(topic ? { message_thread_id: Number(topic) } : {}),
-                caption: ['UPCOMING BOSS RAID — REHEARSAL', draft.name, 'Starts: '+new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' }).format(new Date(job.starts)) + ' UTC', 'HP: '+draft.hp, 'Duration: '+draft.durationMinutes+' minutes', 'Mock prizes only'].join('\n')
+                parse_mode: 'HTML',
+                caption: (() => {
+                  const date = new Date(job.starts)
+                  const start = [String(date.getUTCDate()).padStart(2, '0'), String(date.getUTCMonth() + 1).padStart(2, '0'), String(date.getUTCFullYear()).slice(-2)].join('.') + ' ' + date.getUTCHours() + ':' + String(date.getUTCMinutes()).padStart(2, '0') + ' UTC'
+                  const name = String(draft.name).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+                  return ['<b>🚨BOSS RAID🚨</b>', name + ' was spotted nearby.', '<b>Get Ready for the Raid</b>', '<b>Start:</b> <i>' + start + '</i>', '<b>HP:</b> ' + draft.hp, '<b>Duration:</b> ' + draft.durationMinutes + ' minutes', ...(live ? [] : ['Mock prizes only'])].join('\n')
+                })()
               })
               schedule.finish(job.id, 'announcement', true)
             } catch { schedule.finish(job.id, 'announcement', false) }
