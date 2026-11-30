@@ -25,7 +25,7 @@ function createImageUploads(dir) {
     const meta = JSON.stringify({ chunk_count, sha256 });
     const immutable = (file, value) => {
       try { fs.writeFileSync(file, value, { flag: 'wx', mode: 0o600 }); }
-      catch (e) { if (e.code !== 'EEXIST' || fs.readFileSync(file, 'utf8') !== value) throw Error('Upload ID already used for different image data'); }
+      catch (e) { if (e.code !== 'EEXIST') throw e; if (fs.readFileSync(file, 'utf8') !== value) throw Error('Upload ID already used for different image data'); }
     };
     immutable(path.join(dest, 'meta.json'), meta);
     immutable(path.join(dest, `${chunk_index}.txt`), chunk_base64);
