@@ -526,8 +526,8 @@ function register(bot, nftService, env = process.env, live = false) {
     const status = /^BeaniScrolls lookup HTTP (\d{3})$/.exec(error?.message || '')?.[1]
     console.error('Boss Raid Preview account lookup unavailable:', status || error?.name || 'Error')
   })
-  // Preview only until scheduling has passed rehearsal tests.
-  const schedule = !live ? openRaidSchedule(filename) : null
+  // Separate schedule storage follows each raid engine database.
+  const schedule = openRaidSchedule(filename)
   if (schedule) {
     schedule.recover()
     let dispatching = false
