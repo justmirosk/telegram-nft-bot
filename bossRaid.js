@@ -222,6 +222,7 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
 
   return {
     launch, attack, cancel, getRaid, latest, entrant, damageDealt, winner,
+    expiredNotices: (chat, topic) => db.prepare("SELECT * FROM raids WHERE chat = ? AND topic = ? AND state = 'expired' AND closes >= ? AND NOT EXISTS (SELECT 1 FROM raid_launches WHERE id = 'escape:' || raids.id)").all(chat, topic, now() - 300000),
     claimLaunch: id => db.prepare('INSERT OR IGNORE INTO raid_launches VALUES (?, ?)').run(id, now()).changes === 1,
     hasLaunch: id => Boolean(db.prepare('SELECT 1 FROM raid_launches WHERE id = ?').get(id)),
     display: id => db.prepare('SELECT name, attacking, wounded, defeated FROM raid_display WHERE raid = ?').get(id),
