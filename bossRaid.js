@@ -1,7 +1,7 @@
 const { randomInt } = require('node:crypto')
 const { DatabaseSync } = require('node:sqlite')
 
-const raidCooldownMs = live => live ? 120_000 : 300_000
+const raidCooldownMs = live => live ? 120_000 : 0
 const MAX_HITS = 6
 const DAMAGE_ROLLS = [15, 25, 35, 55]
 
