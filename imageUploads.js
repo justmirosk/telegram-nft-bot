@@ -9,6 +9,14 @@ function createImageUploads(dir) {
   const root = path.join(dir, 'image-uploads');
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const folder = id => { if (!validId(id)) throw Error('Invalid image upload ID'); return path.join(root, id); };
+  function cleanup() {
+    for (const entry of fs.readdirSync(root)) {
+      if (!validId(entry)) continue;
+      const p = path.join(root, entry);
+      try { const stat = fs.lstatSync(p); if (stat.isDirectory() && stat.mtimeMs < Date.now() - 86400000) fs.rmSync(p, { recursive: true, force: true }); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    }
+  }
+  function remove(id) { fs.rmSync(folder(id), { recursive: true, force: true }); }
   function stage({ upload_id, chunk_index, chunk_count, sha256, chunk_base64 }) {
     if (!Number.isInteger(chunk_count) || chunk_count < 1 || chunk_count > MAX_CHUNKS ||
         !Number.isInteger(chunk_index) || chunk_index < 0 || chunk_index >= chunk_count ||
@@ -16,11 +24,7 @@ function createImageUploads(dir) {
         !chunk_base64.length || chunk_base64.length > CHUNK_SIZE || chunk_base64.length % 4 ||
         Buffer.from(chunk_base64, 'base64').toString('base64') !== chunk_base64 ||
         (chunk_index < chunk_count - 1 && chunk_base64.length !== CHUNK_SIZE)) throw Error('Invalid image chunk');
-    // Staging never invokes Telegram. Stale uploads can be safely discarded.
-    for (const entry of fs.readdirSync(root)) {
-      const p = path.join(root, entry);
-      if (validId(entry) && fs.statSync(p).mtimeMs < Date.now() - 86400000) fs.rmSync(p, { recursive: true, force: true });
-    }
+    cleanup();
     const dest = folder(upload_id); fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
     const meta = JSON.stringify({ chunk_count, sha256 });
     const immutable = (file, value) => {
@@ -50,6 +54,6 @@ function createImageUploads(dir) {
       return image;
     } catch { throw Error('Image upload is incomplete, expired, or invalid'); }
   }
-  return { stage, read };
+  return { stage, read, cleanup, remove };
 }
 module.exports = { createImageUploads, CHUNK_SIZE, MAX_CHUNKS };
