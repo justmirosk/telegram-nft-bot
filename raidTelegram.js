@@ -275,7 +275,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, now = Date.now,
     try {
       await strike(raid, String(query.from.id), 'callback:' + query.id, reply)
     } catch (error) {
-      onError('Raid button attack failed:', error?.name || 'Error')
+      onError('Raid button attack failed:', error?.name || 'Error', /^BeaniScrolls lookup HTTP \d{3}$|^Invalid raid Profile evidence$|^Finalized RPC state is stale$/.test(error?.message || '') ? error.message : '', error?.code || '', String(error?.stack || '').split('\n').slice(1,5).join('\n'))
       await reply(retryText).catch(() => {})
     }
   }
