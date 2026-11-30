@@ -23,8 +23,12 @@ function startPublisher(bot, env = process.env, handleRaid, handleLiveRaid) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const secretHash = crypto.createHash('sha256').update(`Bearer ${key}`).digest();
   const uploads = require('./imageUploads').createImageUploads(dir);
+  const cleanUploads = () => { try { uploads.cleanup(); } catch (e) { console.warn('Upload housekeeping:', e.code || e.name); } };
+  cleanUploads();
+  setInterval(cleanUploads, 3600000).unref();
   const publish = async (input, reply) => {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return reply(400, { error: 'Invalid request' });
+  const stagedImageId = input.image_upload_id;
   if (input.image_upload_id !== undefined) {
     if (input.image_base64 !== undefined) return reply(400, { error: 'Choose one image source' });
     try {
@@ -95,6 +99,7 @@ function startPublisher(bot, env = process.env, handleRaid, handleLiveRaid) {
     fs.writeFileSync(index + '.tmp', JSON.stringify({ ...arena, chat_id:sent.chat.id, message_id:sent.message_id, text:caption, status:'pending' }), {mode:0o600});
     fs.renameSync(index + '.tmp', index);
   }
+  if (stagedImageId !== undefined) { try { uploads.remove(stagedImageId); } catch (e) { console.warn('Delivered upload cleanup:', e.code || e.name); } }
   console.info(JSON.stringify({ event: 'publish_sent', request_id: id, message_id: receipt.message_id }));
   return reply(200, receipt);
   };
