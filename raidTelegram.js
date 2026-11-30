@@ -586,6 +586,7 @@ function register(bot, nftService, env = process.env, live = false) {
   }
   return async function handleWebRequest(input, reply) {
     const { action, wallet, token } = input ?? {}
+    if (action === 'read-honours') return reply(200, { honours: engine.raidHonours() })
     if (action === 'read-selection' || action === 'save-selection') {
       if (typeof wallet !== 'string' || !/^0x[0-9a-f]{40}$/.test(wallet)) return reply(400, { error: 'Invalid wallet.' })
       if (action === 'save-selection') {

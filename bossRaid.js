@@ -195,6 +195,26 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
     return db.prepare('SELECT * FROM raid_entrants WHERE raid = ? AND player = ?').get(id, player)
   }
 
+  function raidHonours() {
+    // Record the month of the accepted hit, including for raids spanning midnight.
+    return db.prepare(`
+      WITH hits AS (
+        SELECT strftime('%Y-%m-01',a.decision_time/1000,'unixepoch') month,
+               lower(e.wallet) wallet,a.raid,json_extract(a.result,'$.damage') damage
+        FROM raid_attacks a JOIN raid_entrants e ON e.raid=a.raid AND e.player=a.player
+        WHERE json_extract(a.result,'$.status')='accepted'
+      ), periods AS (
+        SELECT * FROM hits UNION ALL SELECT 'lifetime',wallet,raid,damage FROM hits
+      ), scores AS (
+        SELECT month,wallet,'Raid Damage Champion' title,sum(damage) score FROM periods GROUP BY month,wallet
+        UNION ALL SELECT month,wallet,'Veteran Raider',count(DISTINCT raid) FROM periods GROUP BY month,wallet
+      ), ranked AS (
+        SELECT *,dense_rank() OVER (PARTITION BY month,title ORDER BY score DESC) pos FROM scores
+      )
+      SELECT month,wallet,title,score FROM ranked WHERE pos=1 AND score>0 ORDER BY month,title,wallet
+    `).all()
+  }
+
   function damageDealt(id, player) {
     return db.prepare(`
       SELECT COALESCE(SUM(json_extract(result, '$.damage')), 0) AS damage
@@ -221,7 +241,7 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
   }
 
   return {
-    launch, attack, cancel, getRaid, latest, entrant, damageDealt, winner,
+    launch, attack, cancel, getRaid, latest, entrant, damageDealt, raidHonours, winner,
     expiredNotices: (chat, topic) => db.prepare("SELECT * FROM raids WHERE chat = ? AND topic = ? AND state = 'expired' AND closes >= ? AND NOT EXISTS (SELECT 1 FROM raid_launches WHERE id = 'escape:' || raids.id)").all(chat, topic, now() - 300000),
     claimLaunch: id => db.prepare('INSERT OR IGNORE INTO raid_launches VALUES (?, ?)').run(id, now()).changes === 1,
     hasLaunch: id => Boolean(db.prepare('SELECT 1 FROM raid_launches WHERE id = ?').get(id)),
