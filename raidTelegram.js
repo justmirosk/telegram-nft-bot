@@ -173,11 +173,11 @@ function registerRaidCommands(bot, { engine, evidence, settings, now = Date.now,
         return [
           `<b>MiniBeany ${tokenNumber(result.token)} dealt ${result.damage} damage.</b>`,
           `<i>Boss HP ${result.hp}/${result.maxHp}</i>`,
-          result.nextAt ? `Next attack in ${raidCooldownMs(live) / 60_000} minutes.` : 'You used all six attacks.',
+          result.nextAt ? `Next attack in ${raidCooldownMs(live) / 60_000} minutes.` : 'You can attack again now.',
           ...(result.participationAwarded ? [live ? 'You earned 25 participation Lumens.' : 'You earned 25 mock participation Lumens.'] : []),
         ].join('\n')
       case 'cooldown': return waitMessage(result.nextAt)
-      case 'cap': return 'You used all six attacks for this raid.'
+      case 'cap': return 'This attack was previously rejected. Please submit a new attack.'
       case 'ineligible': return 'Your linked wallet and selected MiniBeany must still qualify for this raid.'
       case 'defeated': return 'The Beast is already defeated.'
       case 'expired': return 'This raid has expired.'
