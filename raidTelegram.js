@@ -590,15 +590,15 @@ function register(bot, nftService, env = process.env, live = false) {
     if (schedule && action === 'list-scheduled') { try { return reply(200, { jobs: schedule.list().map(({template,...job}) => ({...job, name: JSON.parse(template).name, beast: JSON.parse(template).beast})) }) } catch (error) { console.error('Raid schedule list failed:', error?.code || error?.name); return reply(503, {error:'Schedule storage unavailable.'}) } }
     if (schedule && action === 'cancel-scheduled') return reply(schedule.cancel(input.id) ? 200 : 409, { status: 'cancel-requested' })
     if (action !== 'launch' && !(schedule && action === 'schedule')) return reply(400, { error: 'Invalid raid action.' })
-    const { id, name, beast, hp, durationMinutes, live, defeated } = input
+    const { id, name, beast, hp, durationMinutes, live: liveArtwork, defeated } = input
     const stage = (value, fallback) => value === undefined ? fallback
       : typeof value === 'string' && /^[a-zA-Z0-9_-]{8,100}$/.test(value) ? 'upload:' + value : null
-    const attacking = stage(live, 'asset:cindermaw-live')
+    const attacking = stage(liveArtwork, 'asset:cindermaw-live')
     const ending = stage(defeated, 'asset:cindermaw-defeated')
     if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)
       || typeof beast !== 'string' || !/^(0|[1-9][0-9]{0,19})$/.test(beast)
       || typeof name !== 'string' || !name.trim() || name.length > 90 || !attacking || !ending
-      || (beast !== '8' && (live === undefined || defeated === undefined))
+      || (beast !== '8' && (liveArtwork === undefined || defeated === undefined))
       || !Number.isSafeInteger(hp) || hp <= 0 || hp > 1_000_000
       || !Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440) {
       return reply(400, { error: 'Invalid raid setup.' })
