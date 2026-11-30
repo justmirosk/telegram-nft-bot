@@ -30,7 +30,14 @@ require('./telegramLink').register(bot);
 require('./citizenCard').register(bot);
 let handleRaid;
 try {
-  handleRaid = require('./raidTelegram').register(bot, nftService);
+  const env = process.env;
+  const realProfiles = env.BEANISCROLLS_TELEGRAM_LINK_URL && env.TELEGRAM_LINK_API_SECRET && env.BOSS_RAID_LIVE_RPC_URL;
+  handleRaid = require('./raidTelegram').register(bot, nftService, realProfiles ? {
+    ...env,
+    BOSS_RAID_BNB_RPC_URL: env.BOSS_RAID_LIVE_RPC_URL,
+    BOSS_RAID_BNB_CHAIN_ID: '56',
+    BOSS_RAID_MINIBEANY_CONTRACT: contractAddress,
+  } : env);
 } catch (error) {
   console.error('Boss Raid rehearsal initialization failed:', error.name);
 }
