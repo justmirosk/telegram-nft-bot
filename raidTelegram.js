@@ -140,6 +140,24 @@ function registerRaidCommands(bot, { engine, evidence, settings, now = Date.now,
     return rendering
   }
 
+  let checkingExpiry = false
+  async function checkExpiry() {
+    if (checkingExpiry) return
+    checkingExpiry = true
+    try {
+      engine.latest(chat, topic)
+      for (const raid of engine.expiredNotices(chat, topic)) {
+        const display = engine.display(raid.id)
+        if (!display || !engine.claimLaunch('escape:' + raid.id)) continue
+        const name = display.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+        await updatePost(raid.id)
+        await bot.sendPhoto(chat, photoSource(display.attacking), { ...target, parse_mode: 'HTML',
+          caption: '<b>The ' + name + ' managed to run away.</b>\nMiniBeanys will have to wait for another chance next time.' })
+      }
+    } finally { checkingExpiry = false }
+  }
+  setInterval(() => void checkExpiry().catch(error => onError('Raid escape announcement failed:', error?.name)), 5000).unref()
+
   async function eligible(raid, player, wallet) {
     const cache = selectionFor(raid)
     const entry = cache.get(player)
