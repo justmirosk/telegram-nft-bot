@@ -455,6 +455,11 @@ function register(bot, nftService, env = process.env, live = false) {
   const admin = env.BOSS_RAID_ADMIN_ID
   const secret = env.BOSS_RAID_PREVIEW_LINK_SECRET
   const filename = env.BOSS_RAID_DB_FILE
+  const readRealSelection = wallet => {
+    const { DatabaseSync } = require('node:sqlite')
+    const db = new DatabaseSync(join(env.PUBLISH_STATE_DIR, 'boss-raid-live.sqlite'), { readOnly: true })
+    try { return db.prepare('SELECT token FROM raid_profile_selections WHERE wallet = ?').get(wallet)?.token ?? null } finally { db.close() }
+  }
   const template = JSON.parse(env.BOSS_RAID_TEST_TEMPLATE || '{}')
   if (template && template.wounded === undefined) template.wounded = template.attacking
   if (!/^-100[0-9]+$/.test(chat) || (topic && (!/^[1-9][0-9]*$/.test(topic) || !Number.isSafeInteger(Number(topic))))
@@ -483,7 +488,7 @@ function register(bot, nftService, env = process.env, live = false) {
   const engine = openBossRaid(filename, { live })
   const evidence = createRaidEvidence({
     nftService: raidNftService, secret, accountLookup,
-    profile: useProfile ? { key: env.PUBLISH_API_KEY, readToken: engine.profileToken, live } : undefined,
+    profile: useProfile ? { key: env.PUBLISH_API_KEY, readToken: !live && accountLookup ? readRealSelection : engine.profileToken, live } : undefined,
   })
   const launchOnce = registerRaidCommands(bot, {
     engine,
