@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const UPLOAD_TTL_MS = 30 * 60 * 1000;
 const MAX_IMAGE = 5 * 1024 * 1024;
 const CHUNK_SIZE = 256 * 1024; // base64 characters; divisible by four
 const MAX_CHUNKS = Math.ceil(Math.ceil(MAX_IMAGE / 3) * 4 / CHUNK_SIZE);
@@ -13,7 +14,7 @@ function createImageUploads(dir) {
     for (const entry of fs.readdirSync(root)) {
       if (!validId(entry)) continue;
       const p = path.join(root, entry);
-      try { const stat = fs.lstatSync(p); if (stat.isDirectory() && stat.mtimeMs < Date.now() - 86400000) fs.rmSync(p, { recursive: true, force: true }); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+      try { const stat = fs.lstatSync(p); if (stat.isDirectory() && stat.mtimeMs < Date.now() - UPLOAD_TTL_MS) fs.rmSync(p, { recursive: true, force: true }); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     }
   }
   function remove(id) { fs.rmSync(folder(id), { recursive: true, force: true }); }
@@ -42,7 +43,7 @@ function createImageUploads(dir) {
   function read(id) {
     const dest = folder(id);
     try {
-      if (fs.statSync(dest).mtimeMs < Date.now() - 86400000) throw Error();
+      if (fs.statSync(dest).mtimeMs < Date.now() - UPLOAD_TTL_MS) throw Error();
       const { chunk_count, sha256 } = JSON.parse(fs.readFileSync(path.join(dest, 'meta.json'), 'utf8'));
       const encoded = Array.from({ length: chunk_count }, (_, i) => fs.readFileSync(path.join(dest, `${i}.txt`), 'utf8')).join('');
       const image = Buffer.from(encoded, 'base64');
