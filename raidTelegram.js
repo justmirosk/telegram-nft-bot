@@ -409,8 +409,10 @@ function registerRaidCommands(bot, { engine, evidence, settings, now = Date.now,
       if (!['administrator', 'member', 'creator'].includes(membership.status)) {
         throw new Error('MiniBeany bot is not in the test group')
       }
-      const wallet = await evidence.linkedWallet(admin)
-      const openingBlock = await evidence.openingBlock()
+      let wallet
+      if (live || !launchId.startsWith('scheduled-')) wallet = await evidence.linkedWallet(admin)
+      let openingBlock
+      try { openingBlock = await evidence.openingBlock() } catch (error) { console.error('Raid launch blockchain preflight failed:', error?.name, error?.code || ''); throw error }
       if (!engine.claimLaunch(launchId)) return { status: 'already-attempted' }
       const post = await postRaid(openingBlock, draftTemplate)
       return { status: 'posted', post, adminLinked: Boolean(wallet) }
@@ -535,7 +537,7 @@ function register(bot, nftService, env = process.env, live = false) {
             try {
               await bot.sendPhoto(chat, photoSource(draft.attacking), {
                 ...(topic ? { message_thread_id: Number(topic) } : {}),
-                caption: ['UPCOMING BOSS RAID — REHEARSAL', draft.name, 'Starts: '+new Date(job.starts).toISOString(), 'HP: '+draft.hp, 'Duration: '+draft.durationMinutes+' minutes', 'Mock prizes only'].join('\n')
+                caption: ['UPCOMING BOSS RAID — REHEARSAL', draft.name, 'Starts: '+new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' }).format(new Date(job.starts)) + ' UTC', 'HP: '+draft.hp, 'Duration: '+draft.durationMinutes+' minutes', 'Mock prizes only'].join('\n')
               })
               schedule.finish(job.id, 'announcement', true)
             } catch { schedule.finish(job.id, 'announcement', false) }
@@ -544,8 +546,9 @@ function register(bot, nftService, env = process.env, live = false) {
           if (schedule.claim(job.id, 'launch')) {
             try {
               const result = await launchOnce('scheduled-'+job.id, draft)
+              console.info('Scheduled raid launch result:', job.id, result.status)
               schedule.finish(job.id, 'launch', result.status === 'posted')
-            } catch { schedule.finish(job.id, 'launch', false) }
+            } catch (error) { console.error('Scheduled raid launch failed:', job.id, error?.name, error?.code || '', error?.response?.body?.error_code || '', String(error?.stack || '').split('\n').slice(1,5).join('\n')); schedule.finish(job.id, 'launch', false) }
           }
         }
       } finally { dispatching = false }
