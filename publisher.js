@@ -38,11 +38,15 @@ function startPublisher(bot, env = process.env, handleRaid, handleLiveRaid) {
         return fs.readdirSync(p).reduce((n, entry) => n + bytes(path.join(p, entry)), 0);
       }
       const categories = {};
+      const directories = [];
       for (const entry of fs.readdirSync(mount)) {
         const category = /\.sqlite|\.db(?:-|$)/i.test(entry) ? 'database' : entry.endsWith('.json') ? 'receipts' : entry === 'image-uploads' || entry === 'boss-raid-artwork' ? entry : 'other';
-        categories[category] = (categories[category] || 0) + bytes(path.join(mount, entry));
+        const location = path.join(mount, entry);
+        const size = bytes(location);
+        categories[category] = (categories[category] || 0) + size;
+        if (fs.lstatSync(location).isDirectory()) directories.push({ directory: entry, bytes: size, children: fs.readdirSync(location).filter(n => fs.lstatSync(path.join(location,n)).isDirectory()).map(n => ({ directory: n, bytes: bytes(path.join(location,n)) })).sort((a,b)=>b.bytes-a.bytes).slice(0,8) });
       }
-      console.info('Storage inventory:', JSON.stringify({ total, used, categories }));
+      console.info('Storage inventory:', JSON.stringify({ total, used, categories, directories }));
       if (total && used / total >= 0.8) console.warn('Persistent storage above 80 percent');
     } catch (e) { console.warn('Storage inventory unavailable:', e.code || e.name); }
   }
