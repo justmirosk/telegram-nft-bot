@@ -476,7 +476,7 @@ function register(bot, nftService, env = process.env, live = false) {
   const raidNftService = env.BOSS_RAID_BNB_RPC_URL
     ? new NFTService(env.BOSS_RAID_BNB_RPC_URL, useProfile ? env.BOSS_RAID_MINIBEANY_CONTRACT : nftService.contractAddress, useProfile ? BigInt(env.BOSS_RAID_BNB_CHAIN_ID) : 56n)
     : nftService
-  const accountLookup = (live || !useProfile) && env.BEANISCROLLS_TELEGRAM_LINK_URL && env.TELEGRAM_LINK_API_SECRET
+  const accountLookup = env.BEANISCROLLS_TELEGRAM_LINK_URL && env.TELEGRAM_LINK_API_SECRET
     ? { url: env.BEANISCROLLS_TELEGRAM_LINK_URL, secret: env.TELEGRAM_LINK_API_SECRET }
     : undefined
   if (live && (!accountLookup || !useProfile || !env.PUBLISH_STATE_DIR)) throw new Error('Invalid live raid account configuration')
