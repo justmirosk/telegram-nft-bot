@@ -165,3 +165,17 @@ test('two workers handling the same message commit identical results and one hit
   assert.equal(results[0].hits, 1)
   assert.equal(engine.getRaid('raid').hp, 500)
 })
+
+test('monthly raid honours ignore replays and share ties', t => {
+  const {engine, hit} = fixture(t)
+  hit(attack('1','1'),1)
+  hit(attack('1','1'),1)
+  hit(attack('2','2'),2)
+  const rows = engine.raidHonours()
+  for (const month of ['1970-01-01','lifetime']) {
+    const leaders = rows.filter(row => row.month === month)
+    assert.equal(leaders.length,4)
+    assert.deepEqual(leaders.filter(row => row.title === 'Veteran Raider').map(row => row.score),[1,1])
+    assert.deepEqual(leaders.filter(row => row.title === 'Raid Damage Champion').map(row => row.score),[100,100])
+  }
+})
