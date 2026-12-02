@@ -1,3 +1,4 @@
+const { liveArenaDestination } = require('./arenaDestination');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -12,7 +13,8 @@ function registerArenaDuels(bot, { env = process.env, fetcher = fetch, linkedWal
   if (env.PUBLISH_ENABLED !== 'true' || !env.PUBLISH_STATE_DIR || !env.PUBLISH_API_KEY || env.PUBLISH_API_KEY.length < 32) return null;
   let target; try { target = JSON.parse(env.PUBLISH_DESTINATIONS || '{}')['beaniscrolls-test']; } catch { return null; }
   const previewTarget = target && /^-\d+$/.test(String(target.chat_id)) ? target : null;
-  const liveChat = /^-\d+$/.test(env.BOSS_RAID_LIVE_CHAT_ID || '') ? env.BOSS_RAID_LIVE_CHAT_ID : null;
+  const liveTarget = liveArenaDestination(env);
+  const liveChat = liveTarget.chat_id;
   if (!previewTarget && !liveChat) return null;
   if (!linkedWallet) {
     if (!env.BEANISCROLLS_TELEGRAM_LINK_URL || !env.TELEGRAM_LINK_API_SECRET) return null;
@@ -22,10 +24,13 @@ function registerArenaDuels(bot, { env = process.env, fetcher = fetch, linkedWal
   const handler = async (msg, match) => {
     if (!['group', 'supergroup'].includes(msg.chat?.type)) return;
     const previewMatches = previewTarget && String(msg.chat.id) === String(previewTarget.chat_id) && (previewTarget.message_thread_id === undefined || msg.message_thread_id === previewTarget.message_thread_id);
-    // A scoped test topic stays isolated. Otherwise the BeaniWorld main group uses production.
-    const environment = previewMatches && previewTarget.message_thread_id !== undefined ? 'preview' : String(msg.chat.id) === liveChat ? 'live' : previewMatches ? 'preview' : null;
+    // Every topic in the production group starts a production duel; other test groups stay isolated.
+    const environment = String(msg.chat.id) === liveChat ? 'live' : previewMatches ? 'preview' : null;
     if (!environment) return;
     const origin = ORIGINS[environment];
+    const destination = environment === 'live' ? liveTarget : { chat_id: String(msg.chat.id), message_thread_id: msg.message_thread_id };
+    const sameTopic = String(msg.chat.id) === destination.chat_id && msg.message_thread_id === destination.message_thread_id;
+    const replyOptions = { ...(sameTopic ? { reply_to_message_id: msg.message_id } : {}), ...(destination.message_thread_id ? { message_thread_id: destination.message_thread_id } : {}) };
     const busyKey = `${environment}:${msg.chat.id}:${msg.message_id}`;
     if (match?.[1]) {
       try { identity ||= bot.getMe(); if ((await identity).username?.toLowerCase() !== match[1].toLowerCase()) return; } catch { identity = null; return; }
@@ -37,7 +42,7 @@ function registerArenaDuels(bot, { env = process.env, fetcher = fetch, linkedWal
     busy.add(busyKey);
     const reply = async (text, battleId) => {
       const url = origin + '/sanctuary/arena' + (battleId ? '?battle=' + battleId : '');
-      await bot.sendMessage(msg.chat.id, text, { reply_to_message_id: msg.message_id, ...(msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}), reply_markup: { inline_keyboard: [[{ text: battleId ? '▶️ Watch battle' : '🏟 Open Arena', url }]] } });
+      await bot.sendMessage(destination.chat_id, text, { ...replyOptions, reply_markup: { inline_keyboard: [[{ text: battleId ? '▶️ Watch battle' : '🏟 Open Arena', url }]] } });
       fs.mkdirSync(env.PUBLISH_STATE_DIR, { recursive: true, mode: 0o700 });
       fs.writeFileSync(receipt, JSON.stringify({ status: 'sent' }), { mode: 0o600 });
     };
@@ -55,7 +60,7 @@ function registerArenaDuels(bot, { env = process.env, fetcher = fetch, linkedWal
       if (data.status === 'pending') return await reply('⚔️ Challenge sent! Waiting for the other Beast’s owner.');
       if (data.status === 'accepted' && /^[0-9a-f-]{36}$/i.test(data.battleId)) return await reply('⚔️ Automatic battle complete. Watch the fight below.', data.battleId);
       throw new Error('Unexpected Arena response');
-    } catch { await bot.sendMessage(msg.chat.id, 'The Arena is temporarily unavailable. Try /bwduel again shortly.', { reply_to_message_id: msg.message_id, ...(msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}) }).catch(() => {}); }
+    } catch { await bot.sendMessage(destination.chat_id, 'The Arena is temporarily unavailable. Try /bwduel again shortly.', replyOptions).catch(() => {}); }
     finally { busy.delete(busyKey); }
   };
   bot.onText(/^\/bwduel(?:@([A-Za-z0-9_]+))?\s*$/i, handler);
