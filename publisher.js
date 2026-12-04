@@ -64,14 +64,20 @@ function startPublisher(bot, env = process.env, handleRaid, handleLiveRaid) {
       input = { ...rest, image_base64: uploads.read(image_upload_id).toString('base64') };
     } catch (error) { return reply(400, { error: error.message }); }
   }
-  const { request_id: id, destination, text, image_base64: encoded, arena_challenge: arena } = input;
+  const { request_id: id, destination, text, image_base64: encoded, arena_challenge: arena, button_text, button_url } = input;
   if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(id) ||
       typeof destination !== 'string' || !Object.hasOwn(destinations, destination) ||
       typeof text !== 'string' || !text.trim() ||
-      Object.keys(input).some(k => !['request_id', 'destination', 'text', 'image_base64', 'arena_challenge'].includes(k))) {
+      Object.keys(input).some(k => !['request_id', 'destination', 'text', 'image_base64', 'arena_challenge', 'button_text', 'button_url'].includes(k))) {
     return reply(400, { error: 'Invalid request, destination or text length' });
   }
   if (arena !== undefined && (!arena || typeof arena !== 'object' || Array.isArray(arena) || Object.keys(arena).some(k => !['id','environment'].includes(k)) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(arena.id) || !['preview','live'].includes(arena.environment) || destination !== (arena.environment === 'live' ? 'beasts-arena-main' : 'beaniscrolls-test') || !encoded || !id.startsWith('arena-'))) return reply(400, { error:'Invalid Arena challenge' });
+  const customButton = button_text !== undefined || button_url !== undefined;
+  if (customButton) {
+    let url;
+    try { url = new URL(button_url); } catch {}
+    if (typeof button_text !== 'string' || !button_text.trim() || [...button_text].length > 64 || typeof button_url !== 'string' || button_url.length > 2048 || !url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || arena || !['nft-frens','beaniscrolls-test'].includes(destination)) return reply(400, { error: 'Invalid announcement button' });
+  }
   // Arena navigation belongs in the keyboard, keeping photo captions compact.
   const arenaPost = id.startsWith('arena-') && ['beasts-arena-main', 'beaniscrolls-test'].includes(destination);
   const arenaLink = arenaPost ? /\n(https:\/\/(?:gems-testnet\.beaniscrolls\.site|beaniscrolls\.site)\/sanctuary\/arena(?:\?[^\s]+)?)\s*$/.exec(text) : null;
@@ -89,7 +95,7 @@ function startPublisher(bot, env = process.env, handleRaid, handleLiveRaid) {
     if (!mime || image.length > 5 * 1024 * 1024) return reply(400, { error: 'Use PNG or JPEG up to 5 MiB' });
   }
   const file = path.join(dir, `${id}.json`);
-  const hash = crypto.createHash('sha256').update(JSON.stringify({ request_id: id, destination, text, ...(encoded !== undefined ? { image_base64: encoded } : {}), ...(arena ? { arena_challenge: arena } : {}) })).digest('hex');
+  const hash = crypto.createHash('sha256').update(JSON.stringify({ request_id: id, destination, text, ...(encoded !== undefined ? { image_base64: encoded } : {}), ...(arena ? { arena_challenge: arena } : {}), ...(customButton ? { button_text, button_url } : {}) })).digest('hex');
   try {
     const fd = fs.openSync(file, 'wx', 0o600);
     try { fs.writeFileSync(fd, JSON.stringify({ hash, status: 'pending' })); fs.fsyncSync(fd); }
@@ -102,6 +108,7 @@ function startPublisher(bot, env = process.env, handleRaid, handleLiveRaid) {
   }
   const target = destinations[destination];
   const options = target.message_thread_id ? { message_thread_id: target.message_thread_id } : {};
+  if (customButton) options.reply_markup = { inline_keyboard: [[{ text: button_text, url: button_url }]] };
   if (arena) options.reply_markup = { inline_keyboard: [[{text:'⚔️ Accept battle',callback_data:`arena:${arena.environment === 'live' ? 'l' : 'p'}:a:${arena.id}`},{text:'✋ Refuse',callback_data:`arena:${arena.environment === 'live' ? 'l' : 'p'}:r:${arena.id}`}]] };
   if (arenaLink) {
     const button = { text: arena ? '🏟 Open Arena' : '▶️ Watch battle', url: arenaLink[1] };
