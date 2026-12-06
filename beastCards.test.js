@@ -1,0 +1,67 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { registerBeastCards } = require('./beastCards')
+
+const config = {
+  BEAST_CARD_TELEGRAM_TEST_ENABLED: 'true',
+  BEAST_CARD_TELEGRAM_TEST_KEY: 'test'.repeat(10),
+  BEAST_ARENA_CHAT_ID: '-100111',
+  PUBLISH_DESTINATIONS: JSON.stringify({ 'beaniscrolls-test': {chat_id: '-100222', message_thread_id: 7}, 'beasts-arena-main': {chat_id: '-100111'} }),
+}
+
+function harness(env = config, capture = async () => Buffer.from('mock PNG')) {
+  const sent = [], registrations = []
+  const bot = {
+    onText: (regex, callback) => registrations.push({regex, callback}),
+    getMe: async () => ({username: 'PreviewBot'}),
+    sendPhoto: async (...args) => sent.push(['photo', ...args]),
+    sendMessage: async (...args) => sent.push(['message', ...args]),
+  }
+  const result = registerBeastCards(bot, {env,capture})
+  const receive = async (text, props = {}) => {
+    const m = {chat:{id:-100222,type:'supergroup'},message_thread_id:7,message_id:9,from:{id:5},text,...props}
+    for (const {regex,callback} of registrations) {
+      const match = regex.exec(text)
+      if (match) await callback(m,match)
+    }
+  }
+  return {result,sent,receive}
+}
+
+test('one photo replies to /bwid16 in the private test topic', async () => {
+  const h = harness()
+  await h.receive('/bwid16')
+  await h.receive('/bwid16')
+  assert.equal(h.sent.length,1)
+  const [type,chat,photo,options,file] = h.sent[0]
+  assert.equal(type,'photo')
+  assert.equal(chat,'-100222')
+  assert.equal(options.message_thread_id,7)
+  assert.equal(options.reply_to_message_id,9)
+  assert.match(options.caption,/Spindlehart #016/)
+  assert.equal(file.contentType,'image/png')
+})
+
+test('other commands, chats, topics, bot suffixes and bot messages cannot send', async () => {
+  const h = harness()
+  for (const text of ['/bwid','/bwid13','/bwid16 anything','/bwid16@OtherBot']) await h.receive(text)
+  await h.receive('/bwid16', {chat:{id:-100111,type:'supergroup'}})
+  await h.receive('/bwid16', {message_thread_id:8})
+  await h.receive('/bwid16', {from:{id:5,is_bot:true}})
+  assert.equal(h.sent.length,0)
+  await h.receive('/bwid16@PreviewBot')
+  assert.equal(h.sent.length,1)
+})
+
+test('fail closed when disabled or the test alias is in the main Arena chat', () => {
+  assert.equal(harness({...config,BEAST_CARD_TELEGRAM_TEST_ENABLED:'false'}).result,null)
+  assert.equal(harness({...config,PUBLISH_DESTINATIONS:JSON.stringify({'beaniscrolls-test':{chat_id:'-100111'}})}).result,null)
+})
+
+test('a failed render replies only to the same test topic', async () => {
+  const h = harness(config,async()=>{throw Error('offline')})
+  await h.receive('/bwid16')
+  assert.equal(h.sent[0][0],'message')
+  assert.equal(h.sent[0][1],'-100222')
+  assert.equal(h.sent[0][3].message_thread_id,7)
+})
