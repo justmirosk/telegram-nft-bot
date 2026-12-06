@@ -38,7 +38,7 @@ test('one photo replies to /bwid16 in the private test topic', async () => {
   assert.equal(chat,'-100222')
   assert.equal(options.message_thread_id,7)
   assert.equal(options.reply_to_message_id,9)
-  assert.match(options.caption,/Spindlehart #016/)
+  assert.equal(Object.hasOwn(options, 'caption'), false)
   assert.equal(file.contentType,'image/png')
 })
 
