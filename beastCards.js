@@ -1,7 +1,8 @@
+const { createRaidEvidence } = require('./raidEvidence')
 const { liveArenaDestination } = require('./arenaDestination')
 const PREVIEW = 'https://gems-testnet.beaniscrolls.site'
 const PRODUCTION = 'https://beaniscrolls.site'
-const COMMAND = /^\/bwid([0-9]{1,78})(?:@([A-Za-z0-9_]{5,32}))?\s*$/i
+const COMMAND = /^\/bwid([0-9]{1,78})?(?:@([A-Za-z0-9_]{5,32}))?\s*$/i
 const MAX_ID = (1n << 256n) - 1n
 function cardId(value) {
   if (typeof value !== 'string' || !/^\d{1,78}$/.test(value)) return null
@@ -74,14 +75,31 @@ function productionTarget(env) {
   } catch { return null }
 }
 
-function cardHandler(bot, capture, { chat, thread, key, origin, mode }) {
+async function assignedCard(fetcher, linkedWallet, senderId, key) {
+  const wallet = await linkedWallet(senderId)
+  if (!wallet) return { code:'NOT_LINKED' }
+  const response = await fetcher(PRODUCTION + '/api/beast-card/telegram', {
+    method:'POST', redirect:'error', signal:AbortSignal.timeout(24000),
+    headers:{authorization:'Bearer ' + key, 'content-type':'application/json'},
+    body:JSON.stringify({wallet}),
+  })
+  const data = await response.json()
+  if (response.status === 404 && data.code === 'NO_BEAST') return { code:'NO_BEAST' }
+  if (response.status === 409 && data.code === 'CHOOSE_BEAST') return { code:'CHOOSE_BEAST' }
+  if (!response.ok || cardId(data.tokenId) === null || cardId(data.tokenId) !== data.tokenId) throw Error('Beast card lookup failed')
+  return data
+}
+
+function cardHandler(bot, capture, { chat, thread, key, origin, mode }, linkedWallet, fetcher) {
   let lastAttempts = new Map(), active = false
   const handler = async (msg, match) => {
+    const general = msg.message_thread_id == null || msg.message_thread_id === 1
     if (!['group','supergroup'].includes(msg.chat?.type) || String(msg.chat.id) !== chat ||
-      (thread !== null && msg.message_thread_id !== thread) || msg.from?.is_bot || msg.sender_chat ||
+      (thread !== null && msg.message_thread_id !== thread && !(mode === 'live' && general)) || msg.from?.is_bot || msg.sender_chat ||
       !Number.isSafeInteger(msg.message_id) || msg.message_id < 1) return
-    const id = cardId(match?.[1])
-    if (id === null) return
+    const raw = match?.[1]
+    let id = cardId(raw)
+    if ((raw != null && id === null) || (raw == null && mode !== 'live')) return
     const suffix = match?.[2]
     if (suffix) {
       try { if ((await bot.getMe()).username?.toLowerCase() !== suffix.toLowerCase()) return } catch { return }
@@ -90,12 +108,42 @@ function cardHandler(bot, capture, { chat, thread, key, origin, mode }) {
     lastAttempts.set(msg.message_id, true)
     if (lastAttempts.size > 256) lastAttempts.delete(lastAttempts.keys().next().value)
     active = true
-    const options = { reply_to_message_id: msg.message_id, ...(msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}) }
+    const options = { reply_to_message_id: msg.message_id, ...(!general ? { message_thread_id: msg.message_thread_id } : {}) }
+    const reply = (text) => bot.sendMessage(chat, text, options).catch(() => {})
     try {
+      if (id === null) {
+        const requested = msg.reply_to_message || msg
+        const someoneElse = Boolean(msg.reply_to_message && requested.from?.id !== msg.from?.id)
+        if (!requested.from || requested.from.is_bot || requested.sender_chat ||
+            !/^[1-9][0-9]{0,18}$/.test(String(requested.from.id))) {
+          await reply('Reply to a player’s message to see their Beast card.')
+          return
+        }
+        let selection
+        try {
+          if (!linkedWallet) throw Error('Unavailable')
+          selection = await assignedCard(fetcher, linkedWallet, String(requested.from.id), key)
+        } catch {
+          await reply('Could not look up the Beast card right now. Try /bwid again in a new message.')
+          return
+        }
+        if (!selection.tokenId) {
+          const message = someoneElse
+            ? 'That player doesn’t have a Beast set up for Telegram Arena.'
+            : selection.code === 'NOT_LINKED'
+              ? 'Link your Telegram in BeaniScrolls → Profile → Connected Accounts to show your Beast.'
+              : selection.code === 'CHOOSE_BEAST'
+                ? 'Choose your Telegram Beast in BeaniScrolls → Beasts Arena, then try /bwid again.'
+                : 'You don’t have a Beast registered in the Arena yet. Register one in BeaniScrolls, then try /bwid again.'
+          await reply(message)
+          return
+        }
+        id = selection.tokenId
+      }
       let photo
       try { photo = await capture({ key, id, origin }) } catch (error) {
         const message = error instanceof UnmintedBeast ? `Beast #${id} has not been minted.` : `Could not render Beast #${id}’s card. Try /bwid${id} again in a new message.`
-        await bot.sendMessage(chat, message, options).catch(() => {})
+        await reply(message)
         return
       }
       // Do not retry an uncertain photo delivery.
@@ -109,13 +157,21 @@ function cardHandler(bot, capture, { chat, thread, key, origin, mode }) {
   return handler
 }
 
-function registerBeastCards(bot, { env = process.env, capture = captureBeastCard } = {}) {
+function registerBeastCards(bot, { env = process.env, capture = captureBeastCard, linkedWallet, fetcher = fetch } = {}) {
   const targets = [testTarget(env), productionTarget(env)].filter(Boolean)
   if (!targets.length) return null
-  const routes = new Map(targets.map(target => [target.chat, cardHandler(bot, capture, target)]))
+  if (!linkedWallet && targets.some(target => target.mode === 'live') && env.BEANISCROLLS_TELEGRAM_LINK_URL && env.TELEGRAM_LINK_API_SECRET) {
+    try {
+      linkedWallet = createRaidEvidence({ secret:env.TELEGRAM_LINK_API_SECRET, accountLookup:{
+        url:env.BEANISCROLLS_TELEGRAM_LINK_URL, secret:env.TELEGRAM_LINK_API_SECRET,
+      }, fetcher }).linkedWallet
+    } catch { /* Numbered /bwid commands remain available. */ }
+  }
+  const routes = new Map(targets.map(target => [target.chat, cardHandler(bot, capture, target, linkedWallet, fetcher)]))
   const handler = (msg, match) => routes.get(String(msg.chat?.id))?.(msg, match)
   bot.onText(COMMAND, handler)
   for (const target of targets) console.info(`[beast-card] ${target.mode} /bwid<ID> enabled for all minted Beasts`)
+  if (targets.some(target => target.mode === 'live')) console.info(`[beast-card] live General and Arena replies enabled; assigned Beast lookup ${linkedWallet ? 'enabled' : 'unavailable'}`)
   return { handler }
 }
 module.exports = { registerBeastCards, captureBeastCard }

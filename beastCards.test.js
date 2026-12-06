@@ -9,7 +9,7 @@ const config = {
   PUBLISH_DESTINATIONS: JSON.stringify({ 'beaniscrolls-test': {chat_id: '-100222', message_thread_id: 7}, 'beasts-arena-main': {chat_id: '-100111'} }),
 }
 
-function harness(env = config, capture = async () => Buffer.from('mock PNG')) {
+function harness(env = config, capture = async () => Buffer.from('mock PNG'), dependencies = {}) {
   const sent = [], registrations = []
   const bot = {
     onText: (regex, callback) => registrations.push({regex, callback}),
@@ -17,7 +17,7 @@ function harness(env = config, capture = async () => Buffer.from('mock PNG')) {
     sendPhoto: async (...args) => sent.push(['photo', ...args]),
     sendMessage: async (...args) => sent.push(['message', ...args]),
   }
-  const result = registerBeastCards(bot, {env,capture})
+  const result = registerBeastCards(bot, {env,capture,...dependencies})
   const receive = async (text, props = {}) => {
     const m = {chat:{id:-100222,type:'supergroup'},message_thread_id:7,message_id:9,from:{id:5},text,...props}
     for (const {regex,callback} of registrations) {
@@ -113,7 +113,7 @@ test('browser fetch pins the bearer and card renderer to the requested ID', asyn
   assert.equal(closed,true)
 })
 
-test('live requests are restricted to the configured Beasts Arena topic', async () => {
+test('live card replies do not leak into unrelated topics or groups', async () => {
   const called=[]
   const h=harness({...config, BEAST_CARD_TELEGRAM_LIVE_ENABLED:'true',BEAST_CARD_TELEGRAM_LIVE_KEY:'live'.repeat(10),BEAST_ARENA_TOPIC_ID:'55'},
     async (opts)=>{called.push(opts);return Buffer.from('mock PNG')})
@@ -139,4 +139,54 @@ test('overlapping test/live destinations and credentials fail closed', async () 
   const h=harness({...env,BEAST_CARD_TELEGRAM_LIVE_KEY:config.BEAST_CARD_TELEGRAM_TEST_KEY})
   await h.receive('/bwid13',{chat:{id:-100111,type:'supergroup'},message_thread_id:197420})
   assert.equal(h.sent.length,0)
+})
+
+test('numbered, self and replied-to cards respond in General without a thread parameter', async () => {
+  const wallets = [], fetched = [], cards = []
+  const wallet = id => '0x' + id.padStart(40,'0')
+  const h = harness({...config, BEAST_CARD_TELEGRAM_LIVE_ENABLED:'true',BEAST_CARD_TELEGRAM_LIVE_KEY:'live'.repeat(10),BEAST_ARENA_TOPIC_ID:'55'},
+    async ({id})=>{cards.push(id);return Buffer.from('PNG')}, {
+      linkedWallet:async id=>{wallets.push(id);return wallet(id)},
+      fetcher:async (url, opts)=>{
+        assert.equal(url,'https://beaniscrolls.site/api/beast-card/telegram')
+        assert.equal(opts.redirect,'error')
+        const input = JSON.parse(opts.body)
+        fetched.push(input)
+        return new Response(JSON.stringify({tokenId:input.wallet===wallet('5')?'13':'17'}),{status:200})
+      },
+    })
+  const msg={chat:{id:-100111,type:'supergroup'},message_thread_id:undefined}
+  await h.receive('/bwid', {...msg,message_id:101})
+  await h.receive('/bwid@PreviewBot', {...msg,message_id:102,message_thread_id:1,reply_to_message:{from:{id:25}}})
+  await h.receive('/bwid16', {...msg,message_id:103,reply_to_message:{from:{id:25}}})
+  assert.deepEqual(wallets,['5','25'])
+  assert.deepEqual(fetched,[{wallet:wallet('5')},{wallet:wallet('25')}])
+  assert.deepEqual(cards,['13','17','16'])
+  assert.deepEqual(h.sent.map(x=>x[3].reply_to_message_id),[101,102,103])
+  assert.ok(h.sent.every(x=>!Object.hasOwn(x[3],'message_thread_id')&&!Object.hasOwn(x[3],'caption')))
+})
+
+test('no Beast, no wallet, no selection and service error produce clear non-photo replies', async () => {
+  let status=404, code='NO_BEAST', connected=true
+  const h=harness({...config,BEAST_CARD_TELEGRAM_LIVE_ENABLED:'true',BEAST_CARD_TELEGRAM_LIVE_KEY:'live'.repeat(10)},undefined,{
+    linkedWallet:async ()=>connected?'0x'+'1'.repeat(40):null,
+    fetcher:async()=>new Response(JSON.stringify({code}),{status}),
+  })
+  const msg={chat:{id:-100111,type:'supergroup'},message_thread_id:undefined}
+  await h.receive('/bwid',{...msg,message_id:21})
+  await h.receive('/bwid',{...msg,message_id:22,reply_to_message:{from:{id:6}}})
+  status=409; code='CHOOSE_BEAST'
+  await h.receive('/bwid',{...msg,message_id:23})
+  status=503
+  await h.receive('/bwid',{...msg,message_id:24})
+  connected=false
+  await h.receive('/bwid',{...msg,message_id:25})
+  await h.receive('/bwid',{...msg,message_id:26,reply_to_message:{from:{id:6,is_bot:true}}})
+  assert.ok(h.sent.every(x=>x[0]==='message'))
+  assert.match(h.sent[0][2], /don’t have a Beast registered/)
+  assert.match(h.sent[1][2], /doesn’t have a Beast set up/)
+  assert.match(h.sent[2][2], /Choose your Telegram Beast/)
+  assert.match(h.sent[3][2], /Could not look up/)
+  assert.match(h.sent[4][2], /Link your Telegram/)
+  assert.match(h.sent[5][2], /Reply to a player/)
 })
