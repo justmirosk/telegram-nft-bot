@@ -1,3 +1,4 @@
+const { registerBeastCardChallenge } = require('./beastCardChallenge')
 const { createRaidEvidence } = require('./raidEvidence')
 const { liveArenaDestination } = require('./arenaDestination')
 const PREVIEW = 'https://gems-testnet.beaniscrolls.site'
@@ -90,7 +91,7 @@ async function assignedCard(fetcher, linkedWallet, senderId, key) {
   return data
 }
 
-function cardHandler(bot, capture, { chat, thread, key, origin, mode }, linkedWallet, fetcher) {
+function cardHandler(bot, capture, { chat, thread, key, origin, mode }, linkedWallet, fetcher, challenge) {
   let lastAttempts = new Map(), active = false
   const handler = async (msg, match) => {
     const general = msg.message_thread_id == null || msg.message_thread_id === 1
@@ -149,7 +150,7 @@ function cardHandler(bot, capture, { chat, thread, key, origin, mode }, linkedWa
       // Do not retry an uncertain photo delivery.
       const buttons = { inline_keyboard: [[
         { text: 'Bestiary', url: origin + '/sanctuary/bestiary?beast=' + id },
-        { text: 'Challenge', url: origin + '/sanctuary/arena?opponent=' + id },
+        challenge?.button(id) ?? { text: 'Challenge', url: origin + '/sanctuary/arena?opponent=' + id },
       ]] }
       await bot.sendPhoto(chat, photo, { ...options, reply_markup: buttons }, { filename: `beast-${id}.png`, contentType: 'image/png' }).then(() => console.info(`[beast-card] ${mode} Beast #${id} card photo delivered`), () => console.warn(`[beast-card] ${mode} photo delivery was not confirmed`))
     } finally { active = false }
@@ -167,7 +168,8 @@ function registerBeastCards(bot, { env = process.env, capture = captureBeastCard
       }, fetcher }).linkedWallet
     } catch { /* Numbered /bwid commands remain available. */ }
   }
-  const routes = new Map(targets.map(target => [target.chat, cardHandler(bot, capture, target, linkedWallet, fetcher)]))
+  const challenge = registerBeastCardChallenge(bot,{ env, target:targets.find(t => t.mode === 'live'), linkedWallet, fetcher })
+  const routes = new Map(targets.map(target => [target.chat, cardHandler(bot, capture, target, linkedWallet, fetcher, target.mode === 'live' ? challenge : null)]))
   const handler = (msg, match) => routes.get(String(msg.chat?.id))?.(msg, match)
   bot.onText(COMMAND, handler)
   for (const target of targets) console.info(`[beast-card] ${target.mode} /bwid<ID> enabled for all minted Beasts`)
