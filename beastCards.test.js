@@ -112,3 +112,31 @@ test('browser fetch pins the bearer and card renderer to the requested ID', asyn
   assert.equal(redirects,0)
   assert.equal(closed,true)
 })
+
+test('live requests are restricted to the configured Beasts Arena topic', async () => {
+  const called=[]
+  const h=harness({...config, BEAST_CARD_TELEGRAM_LIVE_ENABLED:'true',BEAST_CARD_TELEGRAM_LIVE_KEY:'live'.repeat(10),BEAST_ARENA_TOPIC_ID:'55'},
+    async (opts)=>{called.push(opts);return Buffer.from('mock PNG')})
+  const live={chat:{id:-100111,type:'supergroup'},message_thread_id:55}
+  await h.receive('/bwid13', {...live,message_thread_id:56,message_id:101})
+  await h.receive('/bwid13', {...live,chat:{id:-100999,type:'supergroup'},message_id:102})
+  assert.equal(h.sent.length,0)
+  await h.receive('/bwid13', {...live,message_id:103})
+  await h.receive('/bwid17', {message_id:103})
+  assert.deepEqual(called.map(x=>[x.origin,x.id,x.key.slice(0,4)]),[
+    ['https://beaniscrolls.site','13','live'],
+    ['https://gems-testnet.beaniscrolls.site','17','test'],
+  ])
+  assert.equal(h.sent[0][1],'-100111')
+  assert.equal(h.sent[0][3].message_thread_id,55)
+  assert.deepEqual(h.sent[0][3].reply_markup.inline_keyboard[0].map(x=>x.url),[
+    'https://beaniscrolls.site/sanctuary/bestiary?beast=13','https://beaniscrolls.site/sanctuary/arena?opponent=13',
+  ])
+})
+test('overlapping test/live destinations and credentials fail closed', async () => {
+  const env={...config,BEAST_CARD_TELEGRAM_LIVE_ENABLED:'true',BEAST_CARD_TELEGRAM_LIVE_KEY:'live'.repeat(10)}
+  assert.equal(harness({...env,PUBLISH_DESTINATIONS:JSON.stringify({'beaniscrolls-test':{chat_id:'-100111'}})}).result,null)
+  const h=harness({...env,BEAST_CARD_TELEGRAM_LIVE_KEY:config.BEAST_CARD_TELEGRAM_TEST_KEY})
+  await h.receive('/bwid13',{chat:{id:-100111,type:'supergroup'},message_thread_id:197420})
+  assert.equal(h.sent.length,0)
+})

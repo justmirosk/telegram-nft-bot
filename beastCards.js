@@ -1,5 +1,6 @@
 const { liveArenaDestination } = require('./arenaDestination')
 const PREVIEW = 'https://gems-testnet.beaniscrolls.site'
+const PRODUCTION = 'https://beaniscrolls.site'
 const COMMAND = /^\/bwid([0-9]{1,78})(?:@([A-Za-z0-9_]{5,32}))?\s*$/i
 const MAX_ID = (1n << 256n) - 1n
 function cardId(value) {
@@ -11,7 +12,8 @@ class UnmintedBeast extends Error {}
 const MAX_PNG = 5 * 1024 * 1024
 const PNG = Buffer.from([137,80,78,71,13,10,26,10])
 
-async function captureBeastCard({ key, id, chromium = require('playwright-core').chromium }) {
+async function captureBeastCard({ key, id, origin = PREVIEW, chromium = require('playwright-core').chromium }) {
+  if (![PREVIEW, PRODUCTION].includes(origin)) throw Error('Invalid Beast card origin')
   if (cardId(id) !== id) throw Error('Invalid Beast ID')
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || '/usr/bin/chromium',
@@ -20,7 +22,7 @@ async function captureBeastCard({ key, id, chromium = require('playwright-core')
   })
   try {
     const page = await browser.newPage({ viewport: { width: 1086, height: 1448 }, deviceScaleFactor: 1 })
-    const endpoint = PREVIEW + '/api/beast-card/telegram?id=' + id
+    const endpoint = origin + '/api/beast-card/telegram?id=' + id
     let unminted = false
     await page.route(endpoint, async route => {
       // Fetch without redirects. Never forward the bearer to any other path or origin.
@@ -32,7 +34,7 @@ async function captureBeastCard({ key, id, chromium = require('playwright-core')
       unminted = response.status() === 404
       return route.fulfill({ status: 503, body: 'Card unavailable' })
     })
-    await page.goto(PREVIEW + '/telegram/beast-card?id=' + id, { waitUntil: 'domcontentloaded', timeout: 25000 })
+    await page.goto(origin + '/telegram/beast-card?id=' + id, { waitUntil: 'domcontentloaded', timeout: 25000 })
     await page.locator('main[data-card-status="ready"], main[data-card-status="error"]').waitFor({ timeout: 45000 })
     const ready = page.locator('main[data-card-status="ready"] canvas')
     if (unminted) throw new UnmintedBeast()
@@ -44,7 +46,7 @@ async function captureBeastCard({ key, id, chromium = require('playwright-core')
   } finally { await browser.close() }
 }
 
-function registerBeastCards(bot, { env = process.env, capture = captureBeastCard } = {}) {
+function testTarget(env) {
   const key = env.BEAST_CARD_TELEGRAM_TEST_KEY
   if (env.BEAST_CARD_TELEGRAM_TEST_ENABLED !== 'true' || typeof key !== 'string' || key.length < 32) return null
   let destinations
@@ -52,13 +54,27 @@ function registerBeastCards(bot, { env = process.env, capture = captureBeastCard
   const target = destinations?.['beaniscrolls-test']
   const chat = String(target?.chat_id || '')
   if (!/^-[1-9]\d*$/.test(chat)) return null
-  // Fail closed if there is any evidence the test alias shares a live chat.
   if (Object.entries(destinations).some(([alias,item]) => alias !== 'beaniscrolls-test' && String(item?.chat_id || '') === chat)) return null
   let live
   try { live = liveArenaDestination(env).chat_id } catch { return null }
   if ([live, env.BOSS_RAID_LIVE_CHAT_ID].filter(Boolean).map(String).includes(chat)) return null
   const thread = target.message_thread_id == null ? null : Number(target.message_thread_id)
   if (thread !== null && (!Number.isSafeInteger(thread) || thread < 1)) return null
+  return { chat, thread, key, origin: PREVIEW, mode:'private' }
+}
+
+function productionTarget(env) {
+  const key = env.BEAST_CARD_TELEGRAM_LIVE_KEY
+  if (env.BEAST_CARD_TELEGRAM_LIVE_ENABLED !== 'true' || typeof key !== 'string' || key.length < 32 || key === env.BEAST_CARD_TELEGRAM_TEST_KEY) return null
+  try {
+    const live = liveArenaDestination(env)
+    const test = JSON.parse(env.PUBLISH_DESTINATIONS || '{}')?.['beaniscrolls-test']
+    if (String(test?.chat_id || '') === live.chat_id) return null
+    return { chat:live.chat_id, thread:live.message_thread_id, key, origin:PRODUCTION, mode:'live' }
+  } catch { return null }
+}
+
+function cardHandler(bot, capture, { chat, thread, key, origin, mode }) {
   let lastAttempts = new Map(), active = false
   const handler = async (msg, match) => {
     if (!['group','supergroup'].includes(msg.chat?.type) || String(msg.chat.id) !== chat ||
@@ -77,21 +93,29 @@ function registerBeastCards(bot, { env = process.env, capture = captureBeastCard
     const options = { reply_to_message_id: msg.message_id, ...(msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}) }
     try {
       let photo
-      try { photo = await capture({ key, id }) } catch (error) {
-        const message = error instanceof UnmintedBeast ? `Beast #${id} has not been minted.` : `Could not render Beast #${id}’s test card. Try /bwid${id} again in a new message.`
+      try { photo = await capture({ key, id, origin }) } catch (error) {
+        const message = error instanceof UnmintedBeast ? `Beast #${id} has not been minted.` : `Could not render Beast #${id}’s card. Try /bwid${id} again in a new message.`
         await bot.sendMessage(chat, message, options).catch(() => {})
         return
       }
       // Do not retry an uncertain photo delivery.
       const buttons = { inline_keyboard: [[
-        { text: 'Bestiary', url: PREVIEW + '/sanctuary/bestiary?beast=' + id },
-        { text: 'Challenge', url: PREVIEW + '/sanctuary/arena?opponent=' + id },
+        { text: 'Bestiary', url: origin + '/sanctuary/bestiary?beast=' + id },
+        { text: 'Challenge', url: origin + '/sanctuary/arena?opponent=' + id },
       ]] }
-      await bot.sendPhoto(chat, photo, { ...options, reply_markup: buttons }, { filename: `beast-${id}.png`, contentType: 'image/png' }).then(() => console.info(`[beast-card-pilot] private Beast #${id} card photo delivered`), () => console.warn('[beast-card-pilot] private photo delivery was not confirmed'))
+      await bot.sendPhoto(chat, photo, { ...options, reply_markup: buttons }, { filename: `beast-${id}.png`, contentType: 'image/png' }).then(() => console.info(`[beast-card] ${mode} Beast #${id} card photo delivered`), () => console.warn(`[beast-card] ${mode} photo delivery was not confirmed`))
     } finally { active = false }
   }
+  return handler
+}
+
+function registerBeastCards(bot, { env = process.env, capture = captureBeastCard } = {}) {
+  const targets = [testTarget(env), productionTarget(env)].filter(Boolean)
+  if (!targets.length) return null
+  const routes = new Map(targets.map(target => [target.chat, cardHandler(bot, capture, target)]))
+  const handler = (msg, match) => routes.get(String(msg.chat?.id))?.(msg, match)
   bot.onText(COMMAND, handler)
-  console.info('[beast-card-pilot] private /bwid<ID> enabled for all minted Beasts')
+  for (const target of targets) console.info(`[beast-card] ${target.mode} /bwid<ID> enabled for all minted Beasts`)
   return { handler }
 }
 module.exports = { registerBeastCards, captureBeastCard }
