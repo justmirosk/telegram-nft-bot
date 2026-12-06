@@ -48,7 +48,7 @@ test('one photo replies to /bwid16 in the private test topic', async () => {
 
 test('other commands, chats, topics, bot suffixes and bot messages cannot send', async () => {
   const h = harness()
-  for (const text of ['/bwid','/bwid13','/bwid16 anything','/bwid16@OtherBot']) await h.receive(text)
+  for (const text of ['/bwid','/bwid-13','/bwid16 anything','/bwid16@OtherBot']) await h.receive(text)
   await h.receive('/bwid16', {chat:{id:-100111,type:'supergroup'}})
   await h.receive('/bwid16', {message_thread_id:8})
   await h.receive('/bwid16', {from:{id:5,is_bot:true}})
@@ -68,4 +68,47 @@ test('a failed render replies only to the same test topic', async () => {
   assert.equal(h.sent[0][0],'message')
   assert.equal(h.sent[0][1],'-100222')
   assert.equal(h.sent[0][3].message_thread_id,7)
+})
+
+test('other IDs use their own photo, filename and links; leading zeros normalize', async () => {
+  const captured = []
+  const h = harness(config, async ({id}) => { captured.push(id); return Buffer.from('mock PNG') })
+  await h.receive('/bwid013', {message_id:10})
+  await h.receive('/bwid7@PreviewBot', {message_id:11})
+  await h.receive('/bwid' + (1n << 256n), {message_id:12})
+  assert.deepEqual(captured,['13','7'])
+  assert.deepEqual(h.sent.map(x=>x[4].filename),['beast-13.png','beast-7.png'])
+  assert.deepEqual(h.sent.map(x=>x[3].reply_markup.inline_keyboard[0].map(y=>y.url.split('=').at(-1))),[['13','13'],['7','7']])
+})
+
+test('browser fetch pins the bearer and card renderer to the requested ID', async () => {
+  const {captureBeastCard} = require('./beastCards')
+  const png = Buffer.alloc(24)
+  Buffer.from([137,80,78,71,13,10,26,10]).copy(png)
+  png.writeUInt32BE(1086,16); png.writeUInt32BE(1448,20)
+  const base = 'https://gems-testnet.beaniscrolls.site'
+  let routeHandler, closed = false, redirects = null
+  const key = 'fixture-token'
+  const page = {
+    route: async (url, callback) => {
+      assert.equal(url, base + '/api/beast-card/telegram?id=13'); routeHandler=callback
+    },
+    goto: async (url) => {
+      assert.equal(url, base + '/telegram/beast-card?id=13')
+      await routeHandler({
+        request: () => ({headers:()=>({accept:'*/*'})}),
+        fetch: async (opts) => {
+          assert.equal(opts.headers.authorization, 'Bearer ' + key)
+          redirects = opts.maxRedirects
+          return {status:()=>200}
+        },
+        fulfill: async (opts) => assert.equal(opts.response.status(), 200),
+      })
+    },
+    locator: () => ({waitFor:async()=>{},count:async()=>1,evaluate:async()=>png.toString('base64')}),
+  }
+  const found = await captureBeastCard({id:'13',key,chromium:{launch:async()=>({newPage:async()=>page,close:async()=>{closed=true}})}})
+  assert.deepEqual(found,png)
+  assert.equal(redirects,0)
+  assert.equal(closed,true)
 })
