@@ -39,6 +39,10 @@ test('one photo replies to /bwid16 in the private test topic', async () => {
   assert.equal(options.message_thread_id,7)
   assert.equal(options.reply_to_message_id,9)
   assert.equal(Object.hasOwn(options, 'caption'), false)
+  assert.deepEqual(options.reply_markup.inline_keyboard, [[
+    {text:'View Bestiary', url:'https://gems-testnet.beaniscrolls.site/sanctuary/bestiary?beast=16'},
+    {text:'Challenge Beast', url:'https://gems-testnet.beaniscrolls.site/sanctuary/arena?opponent=16'},
+  ]])
   assert.equal(file.contentType,'image/png')
 })
 
