@@ -70,8 +70,8 @@ function registerBeastCards(bot, { env = process.env, capture = captureBeastCard
       }
       // Do not retry an uncertain photo delivery.
       const buttons = { inline_keyboard: [[
-        { text: 'View Bestiary', url: PREVIEW + '/sanctuary/bestiary?beast=16' },
-        { text: 'Challenge Beast', url: PREVIEW + '/sanctuary/arena?opponent=16' },
+        { text: 'Bestiary', url: PREVIEW + '/sanctuary/bestiary?beast=16' },
+        { text: 'Challenge', url: PREVIEW + '/sanctuary/arena?opponent=16' },
       ]] }
       await bot.sendPhoto(chat, photo, { ...options, reply_markup: buttons }, { filename: 'beast-16.png', contentType: 'image/png' }).then(() => console.info('[beast-card-pilot] private /bwid16 photo delivered'), () => console.warn('[beast-card-pilot] private photo delivery was not confirmed'))
     } finally { active = false }
