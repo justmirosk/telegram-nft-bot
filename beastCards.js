@@ -69,10 +69,11 @@ function registerBeastCards(bot, { env = process.env, capture = captureBeastCard
         return
       }
       // Do not retry an uncertain photo delivery.
-      await bot.sendPhoto(chat, photo, { ...options, caption: 'Spindlehart #016 · Beast ID test card (Preview Arena)' }, { filename: 'beast-16.png', contentType: 'image/png' }).catch(() => {})
+      await bot.sendPhoto(chat, photo, { ...options, caption: 'Spindlehart #016 · Beast ID test card (Preview Arena)' }, { filename: 'beast-16.png', contentType: 'image/png' }).then(() => console.info('[beast-card-pilot] private /bwid16 photo delivered'), () => console.warn('[beast-card-pilot] private photo delivery was not confirmed'))
     } finally { active = false }
   }
   bot.onText(COMMAND, handler)
+  console.info('[beast-card-pilot] private /bwid16 enabled')
   return { handler }
 }
 module.exports = { registerBeastCards, captureBeastCard }
