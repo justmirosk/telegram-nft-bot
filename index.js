@@ -63,6 +63,7 @@ if (process.env.BOSS_RAID_LIVE_ENABLED === 'true') {
     console.error('Boss Raid live initialization failed:', error.name);
   }
 }
+require('./beastEvolutionAlerts').startEvolutionAlerts(bot, process.env);
 require('./publisher').startPublisher(bot, process.env, handleRaid, handleLiveRaid);
 
 console.log('Telegram NFT Bot is running...');
