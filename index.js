@@ -83,13 +83,14 @@ bot.onText(/^\/tribelumens(?:@\w+)?\s*$/i, async (msg) => {
     });
     if (!response.ok) throw new Error('Tribe Lumens request failed');
 
-    const { totals } = await response.json();
+    const { totals, monthly } = await response.json();
     const balances = tribes.map(([id, name]) => {
       const total = totals?.[id];
-      if (!Number.isSafeInteger(total)) throw new Error('Invalid Tribe Lumen total');
-      return name + ' · ' + total.toLocaleString('en-IE');
+      const month = monthly?.[id];
+      if (!Number.isSafeInteger(total) || !Number.isSafeInteger(month)) throw new Error('Invalid Tribe Lumen balance');
+      return name + ' — ' + month.toLocaleString('en-IE') + ' / ' + total.toLocaleString('en-IE');
     });
-    message = ['✨ Tribe Lumen Balances', 'All-time totals on BeaniScrolls', '', ...balances].join('\n');
+    message = ['✨ Tribe Lumen Balances', 'Monthly / All-time', '', ...balances].join('\n');
   } catch {
     message = 'Tribe Lumen balances are temporarily unavailable. Please try again later.';
   }
