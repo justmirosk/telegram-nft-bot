@@ -235,6 +235,12 @@ function registerRaidCommands(bot, { engine, evidence, settings, now = Date.now,
   async function strike(raid, player, message, reply) {
     if (processing.has(player)) return reply('Your previous attack is still being checked.')
     processing.add(player)
+    let checking = true
+    const finishCheck = () => {
+      if (!checking) return
+      checking = false
+      processing.delete(player)
+    }
     try {
       const request = { chat, topic, post: raid.post, message, player }
       let result = engine.attack(request)
@@ -264,6 +270,8 @@ function registerRaidCommands(bot, { engine, evidence, settings, now = Date.now,
           result = engine.attack({ ...request, evidence: verified })
         }
       }
+      // The database has decided the hit. Telegram replies and post edits must not hold the player lock.
+      finishCheck()
       try {
         if (result.status === 'accepted' && result.stage === 'defeated') await announceVictory(raid, player, result, reply)
         else await reply(attackResponse({ ...result, maxHp: raid.max_hp }), result.status === 'accepted' ? { parse_mode: 'HTML' } : undefined)
@@ -271,7 +279,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, now = Date.now,
         if (result.status === 'accepted' || result.status === 'expired') await updatePost(raid.id)
       }
     } finally {
-      processing.delete(player)
+      finishCheck()
     }
   }
 

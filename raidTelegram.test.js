@@ -72,7 +72,7 @@ function setup(t, { testChat = chat, testTopic = topic } = {}) {
     return events.get('callback_query')({ id, data: 'raid-hit', from: { id: player },
       message: { chat: { id: Number(testChat), type: 'supergroup' }, message_id: post, message_thread_id: thread } })
   }
-  return { actions, errors, engine, evidence, privateMessage, groupMessage, pick, tap, launchOnce }
+  return { bot, actions, errors, engine, evidence, privateMessage, groupMessage, pick, tap, launchOnce }
 }
 
 test('rehearsal launches in the test topic, selects a MiniBeany privately and changes artwork in place', async t => {
@@ -564,4 +564,25 @@ test('victory photo replies to the boss and shows the fighter nickname and saved
   assert.match(photo.options.caption, /Ember &amp; Ash/)
   assert.match(photo.options.caption, /200 mock Lumens for Polarim/)
   assert.equal(f.actions.at(-1).media.media, 'defeated')
+})
+
+test('slow shared Telegram post edits do not hold player attack checks open', async t => {
+  const f = setup(t)
+  await f.privateMessage('/raidadmin launch')
+  let resolveEdit
+  const pendingEdit = new Promise(resolve => { resolveEdit = resolve })
+  f.bot.editMessageMedia = async () => pendingEdit
+  const first = f.tap('busy-update-first', 51)
+  const second = f.tap('busy-update-second', 53)
+  try {
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(f.engine.latest(chat, topic).hp, 400)
+    assert.equal(f.actions.filter(action => /dealt 100 damage/.test(action.text || '')).length, 2)
+    const repeat = f.tap('busy-update-third', 51)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(f.engine.latest(chat, topic).hp, 300)
+    assert.equal(f.actions.some(action => /still being checked/.test(action.text || '')), false)
+    resolveEdit()
+    await repeat
+  } finally { resolveEdit(); await Promise.all([first, second]) }
 })
