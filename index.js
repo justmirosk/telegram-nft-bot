@@ -67,6 +67,21 @@ if (process.env.BOSS_RAID_LIVE_ENABLED === 'true') {
     console.error('Boss Raid live initialization failed:', error.name);
   }
 }
+// One-time volume maintenance requested on 2026-12-12. Remove this block in the next routine release.
+if (process.env.RAILWAY_ENVIRONMENT_ID === 'ec8ab2b1-147d-4986-9b91-ab090c117964'
+  && process.env.RAILWAY_SERVICE_ID === '9d9725f8-11af-4358-bfae-5edbf8fe36ee') {
+  if (handleRaid && handleLiveRaid && process.env.PUBLISH_STATE_DIR) {
+    try {
+      // The volume marker prevents any later restart from running this job twice.
+      require('node:fs').writeFileSync(join(process.env.PUBLISH_STATE_DIR, '.raid-artwork-cleanup-20261212'), '', { flag: 'wx', mode: 0o600 });
+      const cleaned = raidArtworkRetention.prune();
+      console.info('One-time raid artwork cleanup:', JSON.stringify(cleaned ?? { completed: false }));
+    } catch (error) {
+      if (error?.code !== 'EEXIST') console.warn('One-time raid artwork cleanup failed:', error?.code || error?.name);
+    }
+  } else console.warn('One-time raid artwork cleanup skipped: both raid stores must be ready');
+}
+
 require('./publisher').startPublisher(bot, process.env, handleRaid, handleLiveRaid);
 
 console.log('Telegram NFT Bot is running...');
