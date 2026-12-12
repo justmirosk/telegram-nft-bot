@@ -28,6 +28,10 @@ const nftService = new NFTService(rpcUrl, contractAddress);
 require('./lumenHunt').register(bot);
 require('./telegramLink').register(bot);
 require('./citizenCard').register(bot);
+const liveRaidDb = process.env.PUBLISH_STATE_DIR ? join(process.env.PUBLISH_STATE_DIR, 'boss-raid-live.sqlite') : ''
+const raidArtworkRetention = require('./raidArtworkRetention').createRaidArtworkRetention([
+  process.env.BOSS_RAID_DB_FILE, liveRaidDb,
+])
 let handleRaid;
 try {
   const env = process.env;
@@ -37,7 +41,7 @@ try {
     BOSS_RAID_BNB_RPC_URL: env.BOSS_RAID_LIVE_RPC_URL,
     BOSS_RAID_BNB_CHAIN_ID: '56',
     BOSS_RAID_MINIBEANY_CONTRACT: contractAddress,
-  } : env);
+  } : env, false, raidArtworkRetention);
 } catch (error) {
   console.error('Boss Raid rehearsal initialization failed:', error.name);
 }
@@ -52,13 +56,13 @@ if (process.env.BOSS_RAID_LIVE_ENABLED === 'true') {
       BOSS_RAID_AUTO_LAUNCH_ID: env.BOSS_RAID_LIVE_AUTO_LAUNCH_ID || '',
       BOSS_RAID_TEST_CHAT_ID: env.BOSS_RAID_LIVE_CHAT_ID,
       BOSS_RAID_TEST_TOPIC_ID: env.BOSS_RAID_LIVE_TOPIC_ID || '',
-      BOSS_RAID_DB_FILE: env.PUBLISH_STATE_DIR ? join(env.PUBLISH_STATE_DIR, 'boss-raid-live.sqlite') : '',
+      BOSS_RAID_DB_FILE: liveRaidDb,
       BOSS_RAID_BNB_RPC_URL: env.BOSS_RAID_LIVE_RPC_URL,
       BOSS_RAID_BNB_CHAIN_ID: '56',
       BOSS_RAID_MINIBEANY_CONTRACT: contractAddress,
       BOSS_RAID_TEST_TEMPLATE: JSON.stringify({ name: 'Cindermaw', beast: '8', hp: Number(env.BOSS_RAID_LIVE_START_HP || 1200), lumens: 200,
         durationMinutes: Number(env.BOSS_RAID_LIVE_DURATION_MINUTES || 60), attacking: 'asset:cindermaw-live', defeated: 'asset:cindermaw-defeated' }),
-    }, true);
+    }, true, raidArtworkRetention);
   } catch (error) {
     console.error('Boss Raid live initialization failed:', error.name);
   }
@@ -293,3 +297,4 @@ require('./arenaDelivery').startArenaDelivery(process.env);
 require('./arenaCallbacks').registerArenaCallbacks(bot);
 require('./arenaDuels').registerArenaDuels(bot);
 require('./beastCards').registerBeastCards(bot);
+

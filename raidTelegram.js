@@ -52,7 +52,7 @@ function photoSource(photo, edit = false) {
   return edit ? 'attach://' + path : path
 }
 
-function registerRaidCommands(bot, { engine, evidence, settings, now = Date.now, onError = console.error }) {
+function registerRaidCommands(bot, { engine, evidence, settings, artworkRetention, now = Date.now, onError = console.error }) {
   const { chat, topic, admin, template, live = false, steppedDamage = false } = settings
   const target = topic ? { message_thread_id: Number(topic) } : {}
   const inTopic = msg => String(msg.chat.id) === chat && String(msg.message_thread_id ?? '') === topic
@@ -124,9 +124,10 @@ function registerRaidCommands(bot, { engine, evidence, settings, now = Date.now,
   }
 
   function updatePost(raidId) {
+    const display = engine.display(raidId)
+    const release = artworkRetention?.hold(display)
     const update = rendering.then(async () => {
       const raid = engine.getRaid(raidId)
-      const display = engine.display(raidId)
       if (!raid || !display) return
       try {
         await bot.editMessageMedia({ type: 'photo', media: photoSource(display[phase(raid)], true), caption: caption(raid, display), parse_mode: 'HTML' }, {
@@ -136,7 +137,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, now = Date.now,
         if (!String(error?.message).includes('message is not modified')) onError('Raid artwork update failed:', error?.message)
       }
     })
-    rendering = update.catch(error => onError('Raid status update failed:', error?.message))
+    rendering = update.finally(() => release?.()).catch(error => onError('Raid status update failed:', error?.message))
     return rendering
   }
 
@@ -150,9 +151,12 @@ function registerRaidCommands(bot, { engine, evidence, settings, now = Date.now,
         const display = engine.display(raid.id)
         if (!display || !engine.claimLaunch('escape:' + raid.id)) continue
         const name = display.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-        await updatePost(raid.id)
-        await bot.sendPhoto(chat, photoSource(display.attacking), { ...target, parse_mode: 'HTML',
-          caption: '<b>The ' + name + ' managed to run away.</b>\nMiniBeanys will have to wait for another chance next time.' })
+        const release = artworkRetention?.hold(display)
+        try {
+          await updatePost(raid.id)
+          await bot.sendPhoto(chat, photoSource(display.attacking), { ...target, parse_mode: 'HTML',
+            caption: '<b>The ' + name + ' managed to run away.</b>\nMiniBeanys will have to wait for another chance next time.' })
+        } finally { release?.() }
       }
     } finally { checkingExpiry = false }
   }
@@ -474,7 +478,7 @@ function startRewardDelivery(engine, key) {
   setInterval(() => void deliver().catch(() => {}), 15_000).unref()
 }
 
-function register(bot, nftService, env = process.env, live = false) {
+function register(bot, nftService, env = process.env, live = false, artworkRetention) {
   if (env.BOSS_RAID_REHEARSAL_ENABLED !== 'true') return
   const chat = env.BOSS_RAID_TEST_CHAT_ID
   const topic = env.BOSS_RAID_TEST_TOPIC_ID?.trim() || ''
@@ -516,10 +520,13 @@ function register(bot, nftService, env = process.env, live = false) {
     nftService: raidNftService, secret, accountLookup,
     profile: useProfile ? { key: env.PUBLISH_API_KEY, readToken: !live && accountLookup ? readRealSelection : engine.profileToken, live } : undefined,
   })
+  const configuredArtwork = retainUploadedArtwork(template, filename, env.PUBLISH_STATE_DIR)
+  artworkRetention?.hold(configuredArtwork)
   const launchOnce = registerRaidCommands(bot, {
     engine,
     evidence,
-    settings: { chat, topic, admin, live, steppedDamage: true, template: retainUploadedArtwork(template, filename, env.PUBLISH_STATE_DIR) },
+    artworkRetention,
+    settings: { chat, topic, admin, live, steppedDamage: true, template: configuredArtwork },
   })
   console.log('Boss Raid rehearsal configured:', JSON.stringify({ name: template.name, hp: template.hp }))
   if (launchId) {
@@ -585,6 +592,7 @@ function register(bot, nftService, env = process.env, live = false) {
               const result = await launchOnce('scheduled-'+job.id, draft)
               console.info('Scheduled raid launch result:', job.id, result.status)
               schedule.finish(job.id, 'launch', result.status === 'posted')
+              if (result.status === 'posted') artworkRetention?.prune()
             } catch (error) { console.error('Scheduled raid launch failed:', job.id, error?.name, error?.code || '', error?.response?.body?.error_code || '', String(error?.stack || '').split('\n').slice(1,5).join('\n')); schedule.finish(job.id, 'launch', false) }
           }
         }
@@ -657,12 +665,17 @@ function register(bot, nftService, env = process.env, live = false) {
     if (action === 'schedule') {
       try {
         const job = schedule.save(id, artwork, input.starts, input.announcementHours ?? null)
+        artworkRetention?.prune()
         return reply(200, { status: 'scheduled', id: job.id, starts: job.starts, announces: job.announces })
       } catch (error) { const message = error?.message || ''; const validation = ['Invalid schedule','Announcement time is in the past'].includes(message); console.error('Raid schedule save failed:', error?.code || error?.name || 'Error'); return reply(validation ? 400 : 409, { error: validation ? message : 'Schedule could not be saved. Check scheduled raids before retrying.' }) }
     }
-    const result = await launchOnce('web-' + id, artwork)
+    const release = artworkRetention?.hold(artwork)
+    let result
+    try { result = await launchOnce('web-' + id, artwork) } finally { release?.() }
+    if (result.status === 'posted') artworkRetention?.prune()
     return reply(result.status === 'posted' ? 200 : 409, result)
   }
 }
 
 module.exports = { register, registerRaidCommands, retainUploadedArtwork }
+
