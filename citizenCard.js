@@ -23,7 +23,9 @@ function register(bot, capture = captureCitizenCard) {
       if (!response.ok) throw new Error('Citizen lookup failed')
       const citizen = await response.json()
       if (!citizen.linked) {
-        await bot.sendMessage(chatId, 'Your Telegram account is not linked yet. Connect it in BeaniScrolls → Edit Profile → Connected Accounts, then try /citizen again.')
+        await bot.sendMessage(chatId, 'Your Telegram account is not linked yet. Connect it in BeaniScrolls → Edit Profile → Connected Accounts, then try /citizen again.', {
+          reply_markup: { inline_keyboard: [[{ text: 'BeaniScrolls', url: 'https://beaniscrolls.com' }]] },
+        })
         return
       }
       const name = String(citizen.name || 'BeaniWorld Citizen').slice(0, 80)
