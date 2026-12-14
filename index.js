@@ -217,7 +217,7 @@ bot.onText(/\/random/, async (msg) => {
   }
 });
 
-bot.onText(/\/showID (.+)/, async (msg, match) => {
+bot.onText(/^\/showid(?:@\w+)?\s+(.+)$/i, async (msg, match) => {
   const chatId = msg.chat.id;
   const nftNumber = match[1].trim();
 
@@ -312,4 +312,5 @@ require('./arenaDelivery').startArenaDelivery(process.env);
 require('./arenaCallbacks').registerArenaCallbacks(bot);
 require('./arenaDuels').registerArenaDuels(bot);
 require('./beastCards').registerBeastCards(bot);
+void require('./commandMenu').registerCommandMenu(bot);
 
