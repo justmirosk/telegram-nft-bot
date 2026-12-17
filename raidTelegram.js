@@ -289,9 +289,13 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
       }
       // The database has decided the hit. Telegram replies and post edits must not hold the player lock.
       finishCheck()
+      if (result.status === 'accepted' && result.stage === 'defeated') {
+        await updatePost(raid.id)
+        await announceVictory(raid, player, result, reply)
+        return
+      }
       try {
-        if (result.status === 'accepted' && result.stage === 'defeated') await announceVictory(raid, player, result, reply)
-        else await reply(attackResponse({ ...result, maxHp: raid.max_hp }), result.status === 'accepted' ? { parse_mode: 'HTML' } : undefined)
+        await reply(attackResponse({ ...result, maxHp: raid.max_hp }), result.status === 'accepted' ? { parse_mode: 'HTML' } : undefined)
       } finally {
         if (result.status === 'accepted' || result.status === 'expired') await updatePost(raid.id)
       }
