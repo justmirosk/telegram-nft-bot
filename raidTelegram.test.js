@@ -604,7 +604,7 @@ test('rehearsal admin can recover a missing victory announcement only once', asy
   assert.equal(hit.stage, 'defeated')
   await f.privateMessage('/raidadmin finish')
   assert.equal(f.actions[0].media.media, 'defeated')
-  assert.equal(f.actions[1].chat, Number(chat))
+  assert.equal(f.actions[1].chat, chat)
   assert.match(f.actions[1].text, /Victory for Polarim/)
   await f.privateMessage('/raidadmin finish')
   assert.equal(f.actions.filter(action => /Victory for Polarim/.test(action.text ?? '')).length, 1)
