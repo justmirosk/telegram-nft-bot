@@ -4,9 +4,10 @@ const TOKEN_COUNT = 101
 const BATCH_SIZE = 8
 
 function createRaidEvidence({ nftService, secret, fetcher = fetch }) {
-  async function lookup(path, key, value, headers = {}) {
+  async function lookup(path, key, value, headers = {}, additionalParams = {}) {
     const url = new URL(path, PREVIEW_ORIGIN)
     url.searchParams.set(key, value)
+    for (const [name, param] of Object.entries(additionalParams)) url.searchParams.set(name, param)
     const response = await fetcher(url, {
       headers, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12_000),
     })
@@ -73,8 +74,19 @@ function createRaidEvidence({ nftService, secret, fetcher = fetch }) {
       const tribe = captureTribe && openingOwner === wallet && confirmedOwner === wallet
         ? await representedTribe(wallet)
         : null
-      if (await linkedWallet(player) !== wallet) return null
-      return { wallet, token, openingOwner, confirmedOwner, openingBlock, confirmedBlock, tribe }
+      let companionStage = null
+      if (openingOwner === wallet && confirmedOwner === wallet) {
+        const profile = await lookup('/api/connected-accounts/telegram/citizen', 'telegramUserId', player,
+          { Authorization: 'Bearer ' + secret }, { raidMiniBeanyId: token })
+        if (profile.linked !== true || profile.wallet !== wallet) return null
+        companionStage = profile.companionStage
+        if (companionStage !== null && (!Number.isInteger(companionStage) || companionStage < 0 || companionStage > 4)) {
+          throw new Error('Invalid rehearsal companion stage response')
+        }
+      } else if (await linkedWallet(player) !== wallet) {
+        return null
+      }
+      return { wallet, token, openingOwner, confirmedOwner, openingBlock, confirmedBlock, tribe, companionStage }
     },
   }
 }
