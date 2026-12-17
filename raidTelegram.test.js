@@ -110,12 +110,13 @@ test('rehearsal launches in the test topic, selects a MiniBeany privately and ch
   await f.groupMessage('/attack', { id: 30, at: 120_000 })
   await f.groupMessage('/attack', { player: 52, id: 31, at: 320_000, damageRoll: -10 })
   await f.groupMessage('/attack', { player: 53, id: 32, at: 360_000, damageRoll: 5 })
-  assert.match(f.actions.at(-1).text, /Victory for Polarim!/)
-  assert.match(f.actions.at(-1).text, /MiniBeany #066 dealt 90 damage/)
-  assert.match(f.actions.at(-1).text, /500 mock Lumens for Polarim/)
-  assert.equal(f.actions.at(-2).media, 'defeated-photo')
-  assert.ok(f.actions.at(-2).options.caption.includes('<i>Boss HP 0/600</i>\n' + '⬛'.repeat(10)))
-  assert.deepEqual(f.actions.at(-2).options.reply_parameters, { message_id: 20 })
+  const ending = f.actions.filter(action => action.type !== 'edit')
+  assert.match(ending.at(-1).text, /Victory for Polarim!/)
+  assert.match(ending.at(-1).text, /MiniBeany #066 dealt 90 damage/)
+  assert.match(ending.at(-1).text, /500 mock Lumens for Polarim/)
+  assert.equal(ending.at(-2).media, 'defeated-photo')
+  assert.ok(ending.at(-2).options.caption.includes('<i>Boss HP 0/600</i>\n' + '⬛'.repeat(10)))
+  assert.deepEqual(ending.at(-2).options.reply_parameters, { message_id: 20 })
   await f.groupMessage('/raid', { id: 33, at: 361_000 })
   assert.equal(f.actions.at(-1).options.reply_markup.inline_keyboard[0][0].url, 'https://t.me/c/123/41/20')
   assert.deepEqual(f.errors, [])
@@ -555,8 +556,7 @@ test('victory photo replies to the boss and shows the fighter nickname and saved
   assert.match(photo.options.caption, /Victory for Polarim!/)
   assert.match(photo.options.caption, /Ember &amp; Ash/)
   assert.match(photo.options.caption, /200 mock Lumens for Polarim/)
-  assert.equal(f.actions.at(-2).media, 'defeated')
-  assert.equal(f.actions.at(-1), photo)
+  assert.deepEqual(f.actions.filter(action => action.type === 'photo').map(action => action.media), ['defeated', image])
 })
 
 test('slow shared Telegram post edits do not hold player attack checks open', async t => {
@@ -602,13 +602,32 @@ test('rehearsal admin can recover a missing victory announcement only once', asy
   } })
   assert.equal(hit.stage, 'defeated')
   await f.privateMessage('/raidadmin finish')
-  assert.equal(f.actions[0].media.media, 'defeated')
-  assert.equal(f.actions[1].media, 'defeated')
-  assert.equal(f.actions[2].chat, chat)
-  assert.match(f.actions[2].text, /Victory for Polarim/)
-  assert.match(f.actions[2].text, /Companion damage:<\/b> \+5/)
-  assert.match(f.actions[2].text, /Boss HP removed:<\/b> 20/)
+  assert.equal(f.actions[0].media, 'defeated')
+  assert.equal(f.actions[1].chat, chat)
+  assert.match(f.actions[1].text, /Victory for Polarim/)
+  assert.match(f.actions[1].text, /Companion damage:<\/b> \+5/)
+  assert.match(f.actions[1].text, /Boss HP removed:<\/b> 20/)
   await f.privateMessage('/raidadmin finish')
   assert.equal(f.actions.filter(action => /Victory for Polarim/.test(action.text ?? '')).length, 1)
   assert.match(f.actions.at(-1).text, /already posted/)
+})
+
+test('a stuck pinned-post edit does not prevent either finishing message', async t => {
+  const f = setup(t)
+  let releaseEdit
+  const editing = new Promise(resolve => { releaseEdit = resolve })
+  f.bot.editMessageMedia = () => editing
+  f.engine.launch({ id: 'blocked-edit', chat, topic, post: '20', closes: 3600000, openingBlock: '42',
+    hp: 130, beast: '8', lumens: 200, display: { name: 'Cindermaw', attacking: 'alive', wounded: 'alive', defeated: 'defeated' } })
+  const firstHit = f.tap('first')
+  try {
+    await new Promise(resolve => setImmediate(resolve))
+    await f.tap('finishing')
+    const defeat = f.actions.findIndex(action => action.type === 'photo' && action.media === 'defeated')
+    const winner = f.actions.findIndex(action => /Victory for Polarim/.test(action.text ?? ''))
+    assert.ok(defeat >= 0 && winner > defeat)
+  } finally {
+    releaseEdit()
+    await firstHit
+  }
 })
