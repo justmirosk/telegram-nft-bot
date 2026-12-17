@@ -133,7 +133,9 @@ function createRaidEvidence({ nftService, secret, accountLookup, profile, rehear
           }
         }
       }
-      return { wallet, token, openingOwner, confirmedOwner, openingBlock, confirmedBlock, tribe, companionStage }
+      return { wallet, token, openingOwner, confirmedOwner, openingBlock, confirmedBlock, tribe,
+        ...(companionStage !== null ? { companionStage } : {}),
+      }
     },
   }
 }
