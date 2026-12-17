@@ -620,14 +620,16 @@ test('a stuck pinned-post edit does not prevent either finishing message', async
   f.engine.launch({ id: 'blocked-edit', chat, topic, post: '20', closes: 3600000, openingBlock: '42',
     hp: 130, beast: '8', lumens: 200, display: { name: 'Cindermaw', attacking: 'alive', wounded: 'alive', defeated: 'defeated' } })
   const firstHit = f.tap('first')
+  let finishing
   try {
     await new Promise(resolve => setImmediate(resolve))
-    await f.tap('finishing')
+    finishing = f.tap('finishing')
+    await new Promise(resolve => setImmediate(resolve))
     const defeat = f.actions.findIndex(action => action.type === 'photo' && action.media === 'defeated')
     const winner = f.actions.findIndex(action => /Victory for Polarim/.test(action.text ?? ''))
     assert.ok(defeat >= 0 && winner > defeat)
   } finally {
     releaseEdit()
-    await firstHit
+    await Promise.all([firstHit, finishing])
   }
 })

@@ -312,7 +312,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
       return 'posted'
     } finally {
       announcing.delete(delivery)
-      void updatePost(raid.id)
+      await updatePost(raid.id)
     }
   }
 
