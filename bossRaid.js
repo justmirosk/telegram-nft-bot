@@ -101,7 +101,7 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
 
   // The adapter authenticates the Telegram reply and supplies verified link and chain evidence.
   // If the evidence lookup fails, omit it so the same message can be retried.
-  function attack({ chat, topic, post, message, player, evidence }) {
+  function attack({ chat, topic, post, message, player, evidence, winnerUsername }) {
     return transaction(() => {
       const raid = db.prepare('SELECT * FROM raids WHERE chat = ? AND topic = ? AND post = ?')
         .get(chat, topic, post)
@@ -180,6 +180,7 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
         status: 'accepted', participationAwarded, token, rolled, armor, damage, previousHp: raid.hp, hp, stage, hits,
         nextAt: hp > 0 && cooldown > 0 ? at + cooldown : null,
         openingBlock: raid.opening_block, confirmedBlock,
+        ...(hp === 0 && typeof winnerUsername === 'string' && /^[a-z0-9_]{1,32}$/i.test(winnerUsername) ? { winnerUsername } : {}),
         ...(bonus ? { companionBonus: bonus, rawMiniBeanyDamage, companionBeastId: evidence.companionBeastId } : {}),
       })
     })
