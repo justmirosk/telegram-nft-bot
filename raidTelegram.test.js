@@ -592,3 +592,21 @@ test('rehearsal launch accepts an HP override for the configured test boss', asy
   assert.equal(raid.max_hp, 300)
   assert.match(f.actions.find(action => action.type === 'photo').options.caption, /mock/)
 })
+
+test('rehearsal admin can recover a missing victory announcement only once', async t => {
+  const f = setup(t)
+  const wallet = walletOf('51')
+  f.engine.launch({ id: 'recover', chat, topic, post: '20', closes: 3600000, openingBlock: '42',
+    hp: 20, beast: '8', lumens: 200, display: { name: 'Cindermaw', attacking: 'alive', wounded: 'alive', defeated: 'defeated' } })
+  const hit = f.engine.attack({ chat, topic, post: '20', message: 'final', player: '51', evidence: {
+    wallet, token: '77', openingBlock: '42', confirmedBlock: '43', openingOwner: wallet, confirmedOwner: wallet, tribe: 'polaris',
+  } })
+  assert.equal(hit.stage, 'defeated')
+  await f.privateMessage('/raidadmin finish')
+  assert.equal(f.actions[0].media.media, 'defeated')
+  assert.equal(f.actions[1].chat, Number(chat))
+  assert.match(f.actions[1].text, /Victory for Polarim/)
+  await f.privateMessage('/raidadmin finish')
+  assert.equal(f.actions.filter(action => /Victory for Polarim/.test(action.text ?? '')).length, 1)
+  assert.match(f.actions.at(-1).text, /already posted/)
+})
