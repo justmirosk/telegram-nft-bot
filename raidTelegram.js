@@ -196,7 +196,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
           `<b>MiniBeany ${tokenNumber(result.token)} dealt ${result.damage} damage.</b>`,
           ...(result.companionBonus ? [`Companion Power +${result.companionBonus}`] : []),
           `<i>Boss HP ${result.hp}/${result.maxHp}</i>`,
-          result.nextAt ? `Next attack in ${raidCooldownMs(live) / 60_000} minutes.` : 'You can attack again now.',
+          result.nextAt ? `Next attack in ${raidCooldownMs / 60_000} minutes.` : 'You can attack again now.',
           ...(result.participationAwarded ? [live ? 'You earned 25 participation Lumens.' : 'You earned 25 mock participation Lumens.'] : []),
         ].join('\n')
       case 'cooldown': return waitMessage(result.nextAt)
@@ -319,8 +319,8 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     if (!wallet) return respond(msg, linkHelp)
     if (entrant) {
       if (entrant.wallet !== wallet) return respond(msg, attackResponse({ status: 'ineligible' }))
-      const wait = Math.max(0, Math.ceil((entrant.last_hit + raidCooldownMs(live) - now()) / 1000))
-      const timing = !live && entrant.hits === 6 ? '' : wait ? ' ' + waitMessage(entrant.last_hit + raidCooldownMs(live)) : ' Attack ready.'
+      const wait = Math.max(0, Math.ceil((entrant.last_hit + raidCooldownMs - now()) / 1000))
+      const timing = wait ? ' ' + waitMessage(entrant.last_hit + raidCooldownMs) : ' Attack ready.'
       return respond(msg, `MiniBeany ${tokenNumber(entrant.token)} · ${entrant.hits}${live ? ' hits' : '/6 hits used'} · ${engine.damageDealt(raid.id, player)} damage dealt.${timing}`)
     }
     if (evidence.profileSelection) {
