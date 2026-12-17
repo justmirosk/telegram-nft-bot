@@ -588,3 +588,14 @@ test('slow shared Telegram post edits do not hold player attack checks open', as
     await repeat
   } finally { resolveEdit(); await Promise.all([first, second]) }
 })
+
+test('rehearsal launch accepts an HP override for the configured test boss', async t => {
+  const f = setup(t)
+  await f.privateMessage('/raidadmin launch 0')
+  assert.match(f.actions.at(-1).text, /Choose a starting HP/)
+  await f.privateMessage('/raidadmin launch 300')
+  const raid = f.engine.latest(chat, topic)
+  assert.equal(raid.hp, 300)
+  assert.equal(raid.max_hp, 300)
+  assert.match(f.actions.find(action => action.type === 'photo').options.caption, /mock/)
+})

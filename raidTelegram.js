@@ -416,14 +416,14 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     return post.message_id
   }
 
-  handle(/^\/raidadmin(?:@\w+)?(?:\s+(status|launch|cancel))?\s*$/i,
+  handle(/^\/raidadmin(?:@\w+)?(?:\s+(status|launch(?:\s+\d+)?|cancel))?\s*$/i,
     msg => !live && inPrivate(msg) && String(msg.from.id) === admin,
     async (msg, match) => {
       if (adminBusy) return respond(msg, 'A raid admin action is already running.')
       adminBusy = true
       try {
         const raid = engine.latest(chat, topic)
-        const action = match[1]?.toLowerCase() || 'status'
+        const [action, hpOverride] = (match[1]?.toLowerCase() || 'status').split(/\s+/)
         if (action === 'status') {
           return await respond(msg, raid ? `Rehearsal raid ${raid.state}. HP ${raid.hp}/${raid.max_hp}.`
             : 'No rehearsal raid. Use /raidadmin launch to post the configured test Beast.')
@@ -435,7 +435,11 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
           return await respond(msg, `Rehearsal raid ${state}.`)
         }
         if (raid?.state === 'active') return await respond(msg, 'A raid is already open in the rehearsal topic.')
-        await postRaid(await evidence.openingBlock())
+        const hp = hpOverride === undefined ? template.hp : Number(hpOverride)
+        if (!Number.isSafeInteger(hp) || hp < 1 || hp > 1_000_000) {
+          return await respond(msg, 'Choose a starting HP from 1 to 1,000,000.')
+        }
+        await postRaid(await evidence.openingBlock(), { ...template, hp })
         return await respond(msg, 'Rehearsal raid launched.')
       } finally {
         adminBusy = false
