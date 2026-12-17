@@ -2,7 +2,7 @@ const { raidDamage } = require('./raidCompanionPower')
 const { randomInt } = require('node:crypto')
 const { DatabaseSync } = require('node:sqlite')
 
-const raidCooldownMs = 120_000
+const raidCooldownMs = live => live ? 120_000 : 0
 const DAMAGE_ROLLS = [15, 25, 35, 55]
 
 const schema = `
@@ -58,6 +58,7 @@ const schema = `
 `
 
 function openBossRaid(filename, { live = false, now = Date.now, roll = () => randomInt(-10, 11), pickDamage = () => DAMAGE_ROLLS[randomInt(DAMAGE_ROLLS.length)] } = {}) {
+  const cooldown = raidCooldownMs(live)
   const db = new DatabaseSync(filename)
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;')
   db.exec(schema)
@@ -136,8 +137,8 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
       if (entrant && (entrant.wallet !== wallet || entrant.token !== token)) return record({ status: 'ineligible' })
       if (!entrant && db.prepare('SELECT 1 FROM raid_entrants WHERE raid = ? AND (wallet = ? OR token = ?)')
         .get(raid.id, wallet, token)) return record({ status: 'ineligible' })
-      if (entrant && at < entrant.last_hit + raidCooldownMs) {
-        return record({ status: 'cooldown', nextAt: entrant.last_hit + raidCooldownMs })
+      if (entrant && at < entrant.last_hit + cooldown) {
+        return record({ status: 'cooldown', nextAt: entrant.last_hit + cooldown })
       }
       if (!entrant && tribe !== null && typeof tribe !== 'string') return { status: 'retry' }
 
@@ -177,7 +178,7 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
       }
       return record({
         status: 'accepted', participationAwarded, token, rolled, armor, damage, previousHp: raid.hp, hp, stage, hits,
-        nextAt: hp > 0 ? at + raidCooldownMs : null,
+        nextAt: hp > 0 && cooldown > 0 ? at + cooldown : null,
         openingBlock: raid.opening_block, confirmedBlock,
         ...(bonus ? { companionBonus: bonus, miniBeanyDamage, companionBeastId: evidence.companionBeastId } : {}),
       })
