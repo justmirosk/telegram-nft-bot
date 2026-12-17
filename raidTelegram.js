@@ -209,14 +209,15 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
 
   function damageLines(name, result) {
     if (!result.companionBonus) return [`<b>${name} dealt ${result.damage} damage.</b>`]
-    const miniBeanyDamage = result.miniBeanyDamage ??
-      (result.hp > 0 ? Math.max(0, result.damage - result.companionBonus) : null)
-    if (miniBeanyDamage === null) return [`<b>${name} dealt ${result.damage} total damage.</b>`]
-    const companionDamage = result.damage - miniBeanyDamage
+    // Older recorded hits can have a capped MiniBeany contribution.
+    const miniBeanyDamage = result.rawMiniBeanyDamage ?? Math.max(0,
+      (result.rolled > 10 ? result.rolled : 110 + result.rolled) - result.armor)
+    const total = miniBeanyDamage + result.companionBonus
     return [
       `<b>${name} damage:</b> ${miniBeanyDamage}`,
-      `<b>Companion damage:</b> +${companionDamage}`,
-      `<b>Total damage:</b> ${result.damage}`,
+      `<b>Companion damage:</b> +${result.companionBonus}`,
+      `<b>Total damage:</b> ${total}`,
+      ...(total > result.damage ? [`<b>Boss HP removed:</b> ${result.damage}`] : []),
     ]
   }
 
@@ -289,6 +290,21 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     announcing.add(delivery)
     try {
       await updatePost(raid.id, true)
+      const defeatedPost = 'defeat-artwork:' + raid.id
+      if (!engine.hasLaunch(defeatedPost)) {
+        const display = engine.display(raid.id)
+        const release = artworkRetention?.hold(display)
+        try {
+          const beast = display.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+          const caption = [`<b>${beast} defeated!</b>`, `<i>Boss HP 0/${raid.max_hp}</i>`, '⬛'.repeat(10)].join('\n')
+          await retryAfterFloodLimit(() => bot.sendPhoto(chat, photoSource(display.defeated), {
+            ...target, caption, parse_mode: 'HTML', reply_parameters: { message_id: Number(raid.post) },
+          }))
+          engine.claimLaunch(defeatedPost)
+        } finally {
+          release?.()
+        }
+      }
       await retryAfterFloodLimit(() => announceVictory(raid, player, result, reply))
       engine.claimLaunch(delivery)
       return 'posted'

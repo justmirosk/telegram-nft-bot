@@ -150,7 +150,7 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
       const companionStage = live ? null : evidence.companionStage ?? null
       const base = stepped ? rolled : 110 + rolled
       const { damage, bonus } = raidDamage(base, armor, raid.hp, companionStage)
-      const miniBeanyDamage = Math.min(raid.hp, Math.max(0, base - armor))
+      const rawMiniBeanyDamage = Math.max(0, base - armor)
       const hp = raid.hp - damage
       const hits = (entrant?.hits ?? 0) + 1
       const stage = hp === 0 ? 'defeated' : hp <= raid.max_hp / 2 ? 'wounded' : 'attacking'
@@ -180,7 +180,7 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
         status: 'accepted', participationAwarded, token, rolled, armor, damage, previousHp: raid.hp, hp, stage, hits,
         nextAt: hp > 0 && cooldown > 0 ? at + cooldown : null,
         openingBlock: raid.opening_block, confirmedBlock,
-        ...(bonus ? { companionBonus: bonus, miniBeanyDamage, companionBeastId: evidence.companionBeastId } : {}),
+        ...(bonus ? { companionBonus: bonus, rawMiniBeanyDamage, companionBeastId: evidence.companionBeastId } : {}),
       })
     })
   }
