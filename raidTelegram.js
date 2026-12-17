@@ -519,7 +519,7 @@ function register(bot, nftService, env = process.env, live = false, artworkReten
   const engine = openBossRaid(filename, { live })
   const evidence = createRaidEvidence({
     nftService: raidNftService, secret, accountLookup, rehearsalCompanionPower: !live,
-    profile: useProfile ? { key: env.PUBLISH_API_KEY, readToken: !live && accountLookup ? readRealSelection : engine.profileToken, live } : undefined,
+    profile: useProfile ? { key: env.PUBLISH_API_KEY, readToken: !live && accountLookup ? wallet => engine.profileToken(wallet) ?? readRealSelection(wallet) : engine.profileToken, live } : undefined,
   })
   const configuredArtwork = retainUploadedArtwork(template, filename, env.PUBLISH_STATE_DIR)
   artworkRetention?.hold(configuredArtwork)
