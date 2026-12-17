@@ -65,6 +65,8 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
   let currentSelectionRaid
   let adminBusy = false
   let rendering = Promise.resolve()
+  let renderRevision = 0
+  const announcing = new Set()
 
   function selectionFor(raid) {
     if (currentSelectionRaid !== raid.id) {
@@ -123,16 +125,32 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     return [`<b>${name}</b>`, `<i>${hp}</i>`, ...details].join('\n')
   }
 
-  function updatePost(raidId) {
+  async function retryAfterFloodLimit(send) {
+    try {
+      return await send()
+    } catch (error) {
+      const response = error?.response
+      const seconds = response?.body?.parameters?.retry_after
+      if (response?.statusCode !== 429 || !Number.isInteger(seconds) || seconds < 1 || seconds > 60) throw error
+      await new Promise(resolve => setTimeout(resolve, seconds * 1000))
+      return send()
+    }
+  }
+
+  function updatePost(raidId, final = false) {
+    const revision = ++renderRevision
     const display = engine.display(raidId)
     const release = artworkRetention?.hold(display)
     const update = rendering.then(async () => {
+      if (!final && revision !== renderRevision) return
       const raid = engine.getRaid(raidId)
       if (!raid || !display) return
       try {
-        await bot.editMessageMedia({ type: 'photo', media: photoSource(display[phase(raid)], true), caption: caption(raid, display), parse_mode: 'HTML' }, {
+        const edit = () => bot.editMessageMedia({ type: 'photo', media: photoSource(display[phase(raid)], true), caption: caption(raid, display), parse_mode: 'HTML' }, {
           chat_id: chat, message_id: Number(raid.post), reply_markup: attackButton(raid.state === 'active'),
         })
+        if (final) await retryAfterFloodLimit(edit)
+        else await edit()
       } catch (error) {
         if (!String(error?.message).includes('message is not modified')) onError('Raid artwork update failed:', error?.message)
       }
@@ -264,6 +282,21 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     return reply(caption, { parse_mode: 'HTML' })
   }
 
+  async function deliverVictory(raid, player, result, reply) {
+    const delivery = 'victory:' + raid.id
+    if (engine.hasLaunch(delivery)) return 'already posted'
+    if (announcing.has(delivery)) return 'being posted'
+    announcing.add(delivery)
+    try {
+      await updatePost(raid.id, true)
+      await retryAfterFloodLimit(() => announceVictory(raid, player, result, reply))
+      engine.claimLaunch(delivery)
+      return 'posted'
+    } finally {
+      announcing.delete(delivery)
+    }
+  }
+
   async function strike(raid, player, message, reply) {
     if (processing.has(player)) return reply('Your previous attack is still being checked.')
     processing.add(player)
@@ -305,8 +338,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
       // The database has decided the hit. Telegram replies and post edits must not hold the player lock.
       finishCheck()
       if (result.status === 'accepted' && result.stage === 'defeated') {
-        await updatePost(raid.id)
-        await announceVictory(raid, player, result, reply)
+        await deliverVictory(raid, player, result, reply)
         return
       }
       try {
@@ -431,7 +463,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     return post.message_id
   }
 
-  handle(/^\/raidadmin(?:@\w+)?(?:\s+(status|launch(?:\s+\d+)?|cancel))?\s*$/i,
+  handle(/^\/raidadmin(?:@\w+)?(?:\s+(status|launch(?:\s+\d+)?|cancel|finish))?\s*$/i,
     msg => !live && inPrivate(msg) && String(msg.from.id) === admin,
     async (msg, match) => {
       if (adminBusy) return respond(msg, 'A raid admin action is already running.')
@@ -442,6 +474,14 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
         if (action === 'status') {
           return await respond(msg, raid ? `Rehearsal raid ${raid.state}. HP ${raid.hp}/${raid.max_hp}.`
             : 'No rehearsal raid. Use /raidadmin launch to post the configured test Beast.')
+        }
+        if (action === 'finish') {
+          if (raid?.state !== 'defeated') return await respond(msg, 'There is no defeated rehearsal raid to recover.')
+          const winner = engine.winner(raid.id)
+          if (!winner) return await respond(msg, 'The finishing hit could not be found.')
+          const status = await deliverVictory(raid, winner.player, JSON.parse(winner.result), (text, options) =>
+            bot.sendMessage(chat, text, { ...target, reply_parameters: { message_id: Number(raid.post) }, ...options }))
+          return await respond(msg, `Rehearsal victory ${status}.`)
         }
         if (action === 'cancel') {
           if (!raid || raid.state !== 'active') return await respond(msg, 'There is no open rehearsal raid.')
