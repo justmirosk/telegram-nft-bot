@@ -46,7 +46,7 @@ function createRaidEvidence({ nftService, secret, accountLookup, profile, rehear
     return (await nftService.getHolderAtBlock(token, block)).toLowerCase()
   }
 
-  async function victoryFighter(token, wallet) {
+  async function victoryFighter(token, wallet, companionBeastId) {
     const origin = accountOrigin
     async function read(path, params) {
       try {
@@ -58,16 +58,20 @@ function createRaidEvidence({ nftService, secret, accountLookup, profile, rehear
         return null
       }
     }
-    const [metadata, overrides] = await Promise.all([
+    const [metadata, overrides, beast] = await Promise.all([
       read('/api/nfts', { chain: 'bnb', tokenId: token }),
       wallet ? read('/api/minibeany-holder-overrides', { address: wallet }) : null,
+      companionBeastId ? read('/api/nfts', { chain: 'eth', tokenId: companionBeastId,
+        contract: '0xeb7d6f930756395aedd0defad785b2d8269f0a69' }) : null,
     ])
     const entries = Array.isArray(overrides?.overrides) ? overrides.overrides : []
     const nickname = entries.find(entry => String(entry?.token_id) === token)?.nickname
     const cachedUrl = metadata?.nft?.image?.cachedUrl
     const image = typeof cachedUrl === 'string' && /^https:\/\/nft2-cdn\.alchemy\.com\/bnb-mainnet\/[a-z0-9_-]+$/i.test(cachedUrl)
       ? cachedUrl : null
-    return { image, nickname: typeof nickname === 'string' ? Array.from(nickname.trim()).slice(0, 80).join('') : '' }
+    const beastImage = /^https:\/\/nft(?:2)?-cdn\.alchemy\.com\/eth-mainnet\/[a-z0-9_-]+$/i.test(beast?.nft?.image?.cachedUrl ?? '')
+      ? beast.nft.image.cachedUrl : null
+    return { image, beastImage, nickname: typeof nickname === 'string' ? Array.from(nickname.trim()).slice(0, 80).join('') : '' }
   }
 
   return {
@@ -123,6 +127,7 @@ function createRaidEvidence({ nftService, secret, accountLookup, profile, rehear
         : null
       if (await linkedWallet(player) !== wallet) return null
       let companionStage = null
+      let companionBeastId
       if (rehearsalCompanionPower && openingOwner === wallet && confirmedOwner === wallet) {
         const companion = accountLookup && profile
           ? await lookup('/api/connected-accounts/telegram/citizen', 'raidWallet', wallet,
@@ -131,13 +136,16 @@ function createRaidEvidence({ nftService, secret, accountLookup, profile, rehear
             { Authorization: 'Bearer ' + secret }, PREVIEW_ORIGIN, { raidMiniBeanyId: token })
         if (companion.linked === true && companion.wallet === wallet) {
           companionStage = companion.companionStage
+          if (typeof companion.companionBeastId === 'string' && /^(0|[1-9]\d{0,77})$/.test(companion.companionBeastId)) {
+            companionBeastId = companion.companionBeastId
+          }
           if (companionStage !== null && (!Number.isInteger(companionStage) || companionStage < 0 || companionStage > 4)) {
             throw new Error('Invalid rehearsal companion stage')
           }
         }
       }
       return { wallet, token, openingOwner, confirmedOwner, openingBlock, confirmedBlock, tribe,
-        ...(companionStage !== null ? { companionStage } : {}),
+        ...(companionStage !== null ? { companionStage, companionBeastId } : {}),
       }
     },
   }

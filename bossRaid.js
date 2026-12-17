@@ -179,7 +179,7 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
         status: 'accepted', participationAwarded, token, rolled, armor, damage, previousHp: raid.hp, hp, stage, hits,
         nextAt: hp > 0 ? at + raidCooldownMs : null,
         openingBlock: raid.opening_block, confirmedBlock,
-        ...(bonus ? { companionBonus: bonus, miniBeanyDamage } : {}),
+        ...(bonus ? { companionBonus: bonus, miniBeanyDamage, companionBeastId: evidence.companionBeastId } : {}),
       })
     })
   }
