@@ -634,3 +634,26 @@ test('a stuck pinned-post edit does not prevent either finishing message', async
     await Promise.all([firstHit, finishing])
   }
 })
+
+test('live Companion Power uses fresh evidence after the two-minute attack cooldown', () => {
+  let clock = 0
+  const engine = openBossRaid(':memory:', { live: true, liveCompanionPower: true, now: () => clock, roll: () => 0 })
+  try {
+    engine.launch({ id: 'live-companion', chat, topic, post: '20', closes: 3_600_000, openingBlock: '42',
+      hp: 1000, beast: '8', lumens: 200 })
+    const wallet = walletOf('51')
+    const request = { chat, topic, post: '20', player: '51' }
+    const first = engine.attack({ ...request, message: 'first', evidence: {
+      wallet, token: '77', openingBlock: '42', confirmedBlock: '43', confirmedOwner: wallet, tribe: 'polaris',
+      companionStage: 0, companionBeastId: '4',
+    } })
+    assert.equal(first.companionBonus, 5)
+    clock = 119_999
+    assert.deepEqual(engine.attack({ ...request, message: 'early' }), { status: 'cooldown', nextAt: 120_000 })
+    clock = 120_000
+    assert.equal(engine.attack({ ...request, message: 'next' }).status, 'retry')
+    const next = engine.attack({ ...request, message: 'next', evidence: { companionStage: 2, companionBeastId: '4' } })
+    assert.equal(next.companionBonus, 15)
+    assert.equal(next.companionBeastId, '4')
+  } finally { engine.close() }
+})

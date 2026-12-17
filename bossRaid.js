@@ -57,7 +57,7 @@ const schema = `
   ) STRICT;
 `
 
-function openBossRaid(filename, { live = false, now = Date.now, roll = () => randomInt(-10, 11), pickDamage = () => DAMAGE_ROLLS[randomInt(DAMAGE_ROLLS.length)] } = {}) {
+function openBossRaid(filename, { live = false, liveCompanionPower = false, now = Date.now, roll = () => randomInt(-10, 11), pickDamage = () => DAMAGE_ROLLS[randomInt(DAMAGE_ROLLS.length)] } = {}) {
   const cooldown = raidCooldownMs(live)
   const db = new DatabaseSync(filename)
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;')
@@ -140,6 +140,7 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
       if (entrant && at < entrant.last_hit + cooldown) {
         return record({ status: 'cooldown', nextAt: entrant.last_hit + cooldown })
       }
+      if (locked && liveCompanionPower && !evidence) return { status: 'retry' }
       if (!entrant && tribe !== null && typeof tribe !== 'string') return { status: 'retry' }
 
       const stepped = Boolean(db.prepare('SELECT 1 FROM raid_damage_rules WHERE raid = ?').get(raid.id))
@@ -147,7 +148,7 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
       const validRoll = stepped ? DAMAGE_ROLLS.includes(rolled) : Number.isInteger(rolled) && rolled >= -10 && rolled <= 10
       if (!validRoll) throw new RangeError('Invalid damage roll')
       const armor = raid.hp > raid.max_hp / 2 ? 10 : 0
-      const companionStage = live ? null : evidence.companionStage ?? null
+      const companionStage = live && !liveCompanionPower ? null : evidence?.companionStage ?? null
       const base = stepped ? rolled : 110 + rolled
       const { damage, bonus } = raidDamage(base, armor, raid.hp, companionStage)
       const rawMiniBeanyDamage = Math.max(0, base - armor)

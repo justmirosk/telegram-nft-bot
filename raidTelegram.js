@@ -330,6 +330,13 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     try {
       const request = { chat, topic, post: raid.post, message, player, winnerUsername }
       let result = engine.attack(request)
+      if (result.status === 'retry' && live && evidence.liveCompanion) {
+        const entrant = engine.entrant(raid.id, player)
+        if (entrant) {
+          const companion = await evidence.liveCompanion(entrant.wallet, entrant.token)
+          result = engine.attack({ ...request, evidence: companion })
+        }
+      }
       if (result.status === 'retry') {
         const wallet = await evidence.linkedWallet(player)
         if (!wallet) return await reply(linkHelp)
@@ -612,7 +619,7 @@ function register(bot, nftService, env = process.env, live = false, artworkReten
     ? { url: env.BEANISCROLLS_TELEGRAM_LINK_URL, secret: env.TELEGRAM_LINK_API_SECRET }
     : undefined
   if (live && (!accountLookup || !useProfile || !env.PUBLISH_STATE_DIR)) throw new Error('Invalid live raid account configuration')
-  const engine = openBossRaid(filename, { live })
+  const engine = openBossRaid(filename, { live, liveCompanionPower: live })
   const evidence = createRaidEvidence({
     nftService: raidNftService, secret, accountLookup, rehearsalCompanionPower: !live,
     profile: useProfile ? { key: env.PUBLISH_API_KEY, readToken: !live && accountLookup ? wallet => engine.profileToken(wallet) ?? readRealSelection(wallet) : engine.profileToken, live } : undefined,

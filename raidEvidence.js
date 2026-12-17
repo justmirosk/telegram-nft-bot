@@ -74,8 +74,27 @@ function createRaidEvidence({ nftService, secret, accountLookup, profile, rehear
     return { image, beastImage, nickname: typeof nickname === 'string' ? Array.from(nickname.trim()).slice(0, 80).join('') : '' }
   }
 
+  const liveCompanion = profile?.live && (async (wallet, token) => {
+    try {
+      const row = await lookup('/api/connected-accounts/telegram/citizen', 'raidWallet', wallet,
+        { Authorization: 'Bearer ' + profile.key }, accountOrigin, { raidMiniBeanyId: token })
+      if (row.linked !== true || row.wallet !== wallet) throw new Error('Invalid live companion wallet')
+      if (row.companionStage === null) return {}
+      if (!Number.isInteger(row.companionStage) || row.companionStage < 0 || row.companionStage > 4
+        || typeof row.companionBeastId !== 'string' || !/^(0|[1-9]\d{0,77})$/.test(row.companionBeastId)) {
+        throw new Error('Invalid live companion evidence')
+      }
+      return { companionStage: row.companionStage, companionBeastId: row.companionBeastId }
+    } catch (error) {
+      const status = /^BeaniScrolls lookup HTTP (\d{3})$/.exec(error?.message ?? '')?.[1]
+      console.warn('Live raid companion verification unavailable:', status || error?.name || 'Error')
+      return {}
+    }
+  })
+
   return {
     victoryFighter,
+    liveCompanion,
     profileSelection: profile && (async wallet => {
       const data = await lookup('/api/boss-raid/profile', 'address', wallet, { Authorization: 'Bearer ' + profile.key }, accountOrigin)
       if ((data.tribe !== null && !TRIBES.has(data.tribe))
@@ -126,6 +145,10 @@ function createRaidEvidence({ nftService, secret, accountLookup, profile, rehear
         ? selection?.tribe ?? await representedTribe(wallet)
         : null
       if (await linkedWallet(player) !== wallet) return null
+      if (liveCompanion && confirmedOwner === wallet) {
+        return { wallet, token, openingOwner, confirmedOwner, openingBlock, confirmedBlock, tribe,
+          ...await liveCompanion(wallet, token) }
+      }
       let companionStage = null
       let companionBeastId
       if (rehearsalCompanionPower && openingOwner === wallet && confirmedOwner === wallet) {
