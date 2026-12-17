@@ -1,6 +1,8 @@
 const { randomInt } = require('node:crypto')
 const { DatabaseSync } = require('node:sqlite')
 
+const { raidDamage } = require('./raidCompanionPower')
+
 const COOLDOWN_MS = 300_000
 const MAX_HITS = 6
 
@@ -123,10 +125,14 @@ function openBossRaid(filename, { now = Date.now, roll = () => randomInt(-10, 11
       }
       if (!entrant && tribe !== null && typeof tribe !== 'string') return { status: 'retry' }
 
+      const { companionStage = null } = evidence
+      if (companionStage !== null && (!Number.isInteger(companionStage) || companionStage < 0 || companionStage > 4)) {
+        return { status: 'retry' }
+      }
       const rolled = roll()
       if (!Number.isInteger(rolled) || rolled < -10 || rolled > 10) throw new RangeError('Invalid damage roll')
       const armor = raid.hp > raid.max_hp / 2 ? 10 : 0
-      const damage = Math.min(raid.hp, 110 + rolled - armor)
+      const { bonus, damage } = raidDamage(110 + rolled, armor, raid.hp, companionStage)
       const hp = raid.hp - damage
       const hits = (entrant?.hits ?? 0) + 1
       const stage = hp === 0 ? 'defeated' : hp <= raid.max_hp / 2 ? 'wounded' : 'attacking'
@@ -146,6 +152,7 @@ function openBossRaid(filename, { now = Date.now, roll = () => randomInt(-10, 11
         status: 'accepted', token, rolled, armor, damage, previousHp: raid.hp, hp, stage, hits,
         nextAt: hp > 0 && hits < MAX_HITS ? at + COOLDOWN_MS : null,
         openingBlock: raid.opening_block, confirmedBlock,
+        ...(bonus > 0 ? { companionBonus: bonus, companionStage } : {}),
       })
     })
   }

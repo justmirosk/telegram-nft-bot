@@ -123,7 +123,9 @@ function registerRaidCommands(bot, { engine, evidence, settings, now = Date.now,
   function attackResponse(result) {
     switch (result.status) {
       case 'accepted':
-        return `MiniBeany ${tokenNumber(result.token)} dealt ${result.damage} damage. Boss HP ${result.hp}/${result.maxHp}.` +
+        return `MiniBeany ${tokenNumber(result.token)} dealt ${result.damage} damage.` +
+          (result.companionBonus ? ` Companion Power +${result.companionBonus}.` : '') +
+          ` Boss HP ${result.hp}/${result.maxHp}.` +
           (result.stage === 'defeated' ? ' Final hit! The mock prizes are recorded.' : result.nextAt ? ' Next attack in 5 minutes.' : ' You used all six attacks.')
       case 'cooldown': return waitMessage(result.nextAt)
       case 'cap': return 'You used all six attacks for this raid.'
