@@ -4,7 +4,7 @@ const PRODUCTION_ORIGINS = new Set(['https://www.beaniscrolls.com', 'https://bea
 const TOKEN_COUNT = 101
 const BATCH_SIZE = 8
 
-function createRaidEvidence({ nftService, secret, accountLookup, profile, fetcher = fetch }) {
+function createRaidEvidence({ nftService, secret, accountLookup, profile, rehearsalCompanionPower = false, fetcher = fetch }) {
   let accountOrigin = PREVIEW_ORIGIN
   let accountSecret = secret
   if (accountLookup) {
@@ -15,9 +15,10 @@ function createRaidEvidence({ nftService, secret, accountLookup, profile, fetche
     if (accountOrigin === 'https://beaniscrolls.com') accountOrigin = 'https://www.beaniscrolls.com'
     accountSecret = accountLookup.secret
   }
-  async function lookup(path, key, value, headers = {}, origin = PREVIEW_ORIGIN) {
+  async function lookup(path, key, value, headers = {}, origin = PREVIEW_ORIGIN, params = {}) {
     const url = new URL(path, origin)
     url.searchParams.set(key, value)
+    for (const [name, param] of Object.entries(params)) url.searchParams.set(name, param)
     const response = await fetcher(url, {
       headers, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12_000),
     })
@@ -121,7 +122,18 @@ function createRaidEvidence({ nftService, secret, accountLookup, profile, fetche
         ? selection?.tribe ?? await representedTribe(wallet)
         : null
       if (await linkedWallet(player) !== wallet) return null
-      return { wallet, token, openingOwner, confirmedOwner, openingBlock, confirmedBlock, tribe }
+      let companionStage = null
+      if (rehearsalCompanionPower && openingOwner === wallet && confirmedOwner === wallet) {
+        const companion = await lookup('/api/connected-accounts/telegram/citizen', 'telegramUserId', player,
+          { Authorization: 'Bearer ' + secret }, PREVIEW_ORIGIN, { raidMiniBeanyId: token })
+        if (companion.linked === true && companion.wallet === wallet) {
+          companionStage = companion.companionStage
+          if (companionStage !== null && (!Number.isInteger(companionStage) || companionStage < 0 || companionStage > 4)) {
+            throw new Error('Invalid rehearsal companion stage')
+          }
+        }
+      }
+      return { wallet, token, openingOwner, confirmedOwner, openingBlock, confirmedBlock, tribe, companionStage }
     },
   }
 }

@@ -1,3 +1,4 @@
+const { raidDamage } = require('./raidCompanionPower')
 const { randomInt } = require('node:crypto')
 const { DatabaseSync } = require('node:sqlite')
 
@@ -146,7 +147,8 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
       const validRoll = stepped ? DAMAGE_ROLLS.includes(rolled) : Number.isInteger(rolled) && rolled >= -10 && rolled <= 10
       if (!validRoll) throw new RangeError('Invalid damage roll')
       const armor = raid.hp > raid.max_hp / 2 ? 10 : 0
-      const damage = Math.min(raid.hp, (stepped ? rolled : 110 + rolled) - armor)
+      const companionStage = live ? null : evidence.companionStage ?? null
+      const { damage, bonus } = raidDamage(stepped ? rolled : 110 + rolled, armor, raid.hp, companionStage)
       const hp = raid.hp - damage
       const hits = (entrant?.hits ?? 0) + 1
       const stage = hp === 0 ? 'defeated' : hp <= raid.max_hp / 2 ? 'wounded' : 'attacking'
@@ -176,6 +178,7 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
         status: 'accepted', participationAwarded, token, rolled, armor, damage, previousHp: raid.hp, hp, stage, hits,
         nextAt: hp > 0 && cooldown > 0 ? at + cooldown : null,
         openingBlock: raid.opening_block, confirmedBlock,
+        ...(bonus ? { companionBonus: bonus } : {}),
       })
     })
   }

@@ -179,3 +179,14 @@ test('monthly raid honours ignore replays and share ties', t => {
     assert.deepEqual(leaders.filter(row => row.title === 'Raid Damage Champion').map(row => row.score),[100,100])
   }
 })
+
+test('Companion Power applies in rehearsal and is ignored by the live engine', t => {
+  for (const live of [false, true]) {
+    const engine = openBossRaid(':memory:', { live, now: () => 0, roll: () => 0 })
+    t.after(() => engine.close())
+    engine.launch({ id: 'raid', ...scope, closes: 1000, hp: 300, openingBlock: '42', beast: '1', lumens: 500 })
+    const result = engine.attack(attack('hit', '78', { ...evidenceFor('78'), companionStage: 2 }))
+    assert.equal(result.damage, live ? 100 : 115)
+    assert.equal(result.companionBonus, live ? undefined : 15)
+  }
+})
