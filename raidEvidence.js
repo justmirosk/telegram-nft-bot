@@ -124,8 +124,11 @@ function createRaidEvidence({ nftService, secret, accountLookup, profile, rehear
       if (await linkedWallet(player) !== wallet) return null
       let companionStage = null
       if (rehearsalCompanionPower && openingOwner === wallet && confirmedOwner === wallet) {
-        const companion = await lookup('/api/connected-accounts/telegram/citizen', 'telegramUserId', player,
-          { Authorization: 'Bearer ' + secret }, PREVIEW_ORIGIN, { raidMiniBeanyId: token })
+        const companion = accountLookup && profile
+          ? await lookup('/api/connected-accounts/telegram/citizen', 'raidWallet', wallet,
+            { Authorization: 'Bearer ' + profile.key }, PREVIEW_ORIGIN, { raidMiniBeanyId: token })
+          : await lookup('/api/connected-accounts/telegram/citizen', 'telegramUserId', player,
+            { Authorization: 'Bearer ' + secret }, PREVIEW_ORIGIN, { raidMiniBeanyId: token })
         if (companion.linked === true && companion.wallet === wallet) {
           companionStage = companion.companionStage
           if (companionStage !== null && (!Number.isInteger(companionStage) || companionStage < 0 || companionStage > 4)) {
