@@ -72,7 +72,7 @@ function setup(t, { testChat = chat, testTopic = topic } = {}) {
     return events.get('callback_query')({ id, data: 'raid-hit', from: { id: player },
       message: { chat: { id: Number(testChat), type: 'supergroup' }, message_id: post, message_thread_id: thread } })
   }
-  return { bot, actions, errors, engine, evidence, privateMessage, groupMessage, pick, tap, launchOnce }
+  return { bot, actions, errors, engine, evidence, privateMessage, groupMessage, pick, tap, launchOnce, setClock: at => { clock = at } }
 }
 
 test('rehearsal launches in the test topic, selects a MiniBeany privately and changes artwork in place', async t => {
@@ -320,7 +320,7 @@ test('the Telegram and Web3 clients send the expected rehearsal requests over HT
   assert.equal(engine.latest(chat, topic).state, 'defeated')
 })
 
-test('the shared bot reuses a production Telegram link and reads Tribe from Preview', async () => {
+test('the shared bot reads linked wallet and Tribe from the shared account origin', async () => {
   const wallet = walletOf('51')
   const requests = []
   const adapter = createRaidEvidence({
@@ -341,7 +341,7 @@ test('the shared bot reuses a production Telegram link and reads Tribe from Prev
   assert.equal((await adapter.verify('51', '77', '42', wallet, true)).tribe, null)
   assert.deepEqual(requests, [
     ['https://www.beaniscrolls.com', '/api/connected-accounts/telegram/citizen', 'Bearer production-secret'],
-    ['https://gems-testnet.beaniscrolls.site', '/api/represented-tribe', undefined],
+    ['https://www.beaniscrolls.com', '/api/represented-tribe', undefined],
     ['https://www.beaniscrolls.com', '/api/connected-accounts/telegram/citizen', 'Bearer production-secret'],
   ])
 })
@@ -578,6 +578,7 @@ test('slow shared Telegram post edits do not hold player attack checks open', as
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(f.engine.latest(chat, topic).hp, 400)
     assert.equal(f.actions.filter(action => /dealt 100 damage/.test(action.text || '')).length, 2)
+    f.setClock(120_000)
     const repeat = f.tap('busy-update-third', 51)
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(f.engine.latest(chat, topic).hp, 300)
