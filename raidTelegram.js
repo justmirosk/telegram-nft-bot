@@ -227,7 +227,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     const tribe = tribeNames[entrant?.tribe]
     const beast = engine.display(raid.id)?.name || 'the Beast'
     const fighter = evidence.victoryFighter
-      ? await evidence.victoryFighter(result.token, entrant?.wallet).catch(() => ({})) : {}
+      ? await evidence.victoryFighter(result.token, entrant?.wallet, result.companionBeastId).catch(() => ({})) : {}
     const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     const name = escape(fighter.nickname || 'MiniBeany ' + tokenNumber(result.token))
     const caption = [
@@ -237,6 +237,21 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
       `${name} landed the final blow on ${escape(beast)}.`,
       ...(tribe ? [`<b>${raid.lumens} ${live ? '' : 'mock '}Lumens for ${tribe}.</b>`] : []),
     ].join('\n')
+    if (fighter.image && fighter.beastImage) {
+      const pair = await require('./raidCompanionPortrait').renderCompanionPortrait(fighter.image, fighter.beastImage)
+        .catch(() => null)
+      if (pair) {
+        try {
+          await bot.sendPhoto(chat, pair, { ...target, caption, parse_mode: 'HTML',
+            reply_parameters: { message_id: Number(raid.post) } }, {
+            filename: 'raid-companions.jpg', contentType: 'image/jpeg',
+          })
+          return
+        } catch (error) {
+          if (error?.response?.statusCode !== 400) throw error
+        }
+      }
+    }
     if (fighter.image) {
       try {
         await bot.sendPhoto(chat, fighter.image, { ...target, caption, parse_mode: 'HTML',
