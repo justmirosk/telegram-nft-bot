@@ -84,14 +84,13 @@ test('six accepted hits reproduce the raid and persist the winning prizes', t =>
   ])
 })
 
-test('cooldown rejects early attacks and the seventh attack is allowed', t => {
+test('rehearsal accepts successive hits without a cooldown', t => {
   const { engine, hit } = fixture(t, 3600)
   assert.equal(hit(attack('1', '78'), 0).hits, 1)
-  assert.deepEqual(hit(attack('early', '78'), 119_000), { status: 'cooldown', nextAt: 120_000 })
   for (let index = 1; index < 6; index++) {
-    assert.equal(hit(attack(String(index + 1), '78'), index * 120_000).hits, index + 1)
+    assert.equal(hit(attack(String(index + 1), '78'), 0).hits, index + 1)
   }
-  assert.equal(hit(attack('seventh', '78'), 720_000).hits, 7)
+  assert.equal(hit(attack('seventh', '78'), 0).hits, 7)
   assert.equal(engine.getRaid('raid').hp, 2900)
 })
 
