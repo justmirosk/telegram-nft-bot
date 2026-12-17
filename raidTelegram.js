@@ -189,12 +189,24 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     return `Next attack in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`
   }
 
+  function damageLines(name, result) {
+    if (!result.companionBonus) return [`<b>${name} dealt ${result.damage} damage.</b>`]
+    const miniBeanyDamage = result.miniBeanyDamage ??
+      (result.hp > 0 ? Math.max(0, result.damage - result.companionBonus) : null)
+    if (miniBeanyDamage === null) return [`<b>${name} dealt ${result.damage} total damage.</b>`]
+    const companionDamage = result.damage - miniBeanyDamage
+    return [
+      `<b>${name} damage:</b> ${miniBeanyDamage}`,
+      `<b>Companion damage:</b> +${companionDamage}`,
+      `<b>Total damage:</b> ${result.damage}`,
+    ]
+  }
+
   function attackResponse(result) {
     switch (result.status) {
       case 'accepted':
         return [
-          `<b>MiniBeany ${tokenNumber(result.token)} dealt ${result.damage} damage.</b>`,
-          ...(result.companionBonus ? [`Companion Power +${result.companionBonus}`] : []),
+          ...damageLines('MiniBeany ' + tokenNumber(result.token), result),
           `<i>Boss HP ${result.hp}/${result.maxHp}</i>`,
           result.nextAt ? `Next attack in ${raidCooldownMs / 60_000} minutes.` : 'You can attack again now.',
           ...(result.participationAwarded ? [live ? 'You earned 25 participation Lumens.' : 'You earned 25 mock participation Lumens.'] : []),
@@ -220,7 +232,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     const name = escape(fighter.nickname || 'MiniBeany ' + tokenNumber(result.token))
     const caption = [
       `<b>${tribe ? 'Victory for ' + tribe + '!' : 'Beast defeated!'}</b>`,
-      `<b>${name} dealt ${result.damage} damage.</b>`,
+      ...damageLines(name, result),
       `<i>Boss HP 0/${raid.max_hp}</i>`,
       `${name} landed the final blow on ${escape(beast)}.`,
       ...(tribe ? [`<b>${raid.lumens} ${live ? '' : 'mock '}Lumens for ${tribe}.</b>`] : []),
