@@ -137,20 +137,19 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     }
   }
 
-  function updatePost(raidId, final = false) {
+  function updatePost(raidId) {
     const revision = ++renderRevision
     const display = engine.display(raidId)
     const release = artworkRetention?.hold(display)
     const update = rendering.then(async () => {
-      if (!final && revision !== renderRevision) return
+      if (revision !== renderRevision) return
       const raid = engine.getRaid(raidId)
       if (!raid || !display) return
       try {
         const edit = () => bot.editMessageMedia({ type: 'photo', media: photoSource(display[phase(raid)], true), caption: caption(raid, display), parse_mode: 'HTML' }, {
           chat_id: chat, message_id: Number(raid.post), reply_markup: attackButton(raid.state === 'active'),
         })
-        if (final) await retryAfterFloodLimit(edit)
-        else await edit()
+        await edit()
       } catch (error) {
         if (!String(error?.message).includes('message is not modified')) onError('Raid artwork update failed:', error?.message)
       }
@@ -289,7 +288,6 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     if (announcing.has(delivery)) return 'being posted'
     announcing.add(delivery)
     try {
-      await updatePost(raid.id, true)
       const defeatedPost = 'defeat-artwork:' + raid.id
       if (!engine.hasLaunch(defeatedPost)) {
         const display = engine.display(raid.id)
@@ -297,9 +295,13 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
         try {
           const beast = display.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
           const caption = [`<b>${beast} defeated!</b>`, `<i>Boss HP 0/${raid.max_hp}</i>`, '⬛'.repeat(10)].join('\n')
-          await retryAfterFloodLimit(() => bot.sendPhoto(chat, photoSource(display.defeated), {
-            ...target, caption, parse_mode: 'HTML', reply_parameters: { message_id: Number(raid.post) },
-          }))
+          const options = { ...target, parse_mode: 'HTML', reply_parameters: { message_id: Number(raid.post) } }
+          try {
+            await retryAfterFloodLimit(() => bot.sendPhoto(chat, photoSource(display.defeated), { ...options, caption }))
+          } catch (error) {
+            if (error?.response?.statusCode !== 400 && error?.code !== 'ENOENT') throw error
+            await retryAfterFloodLimit(() => bot.sendMessage(chat, caption, options))
+          }
           engine.claimLaunch(defeatedPost)
         } finally {
           release?.()
@@ -310,6 +312,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
       return 'posted'
     } finally {
       announcing.delete(delivery)
+      await updatePost(raid.id)
     }
   }
 
