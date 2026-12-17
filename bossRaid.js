@@ -147,7 +147,9 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
       if (!validRoll) throw new RangeError('Invalid damage roll')
       const armor = raid.hp > raid.max_hp / 2 ? 10 : 0
       const companionStage = live ? null : evidence.companionStage ?? null
-      const { damage, bonus } = raidDamage(stepped ? rolled : 110 + rolled, armor, raid.hp, companionStage)
+      const base = stepped ? rolled : 110 + rolled
+      const { damage, bonus } = raidDamage(base, armor, raid.hp, companionStage)
+      const miniBeanyDamage = Math.min(raid.hp, Math.max(0, base - armor))
       const hp = raid.hp - damage
       const hits = (entrant?.hits ?? 0) + 1
       const stage = hp === 0 ? 'defeated' : hp <= raid.max_hp / 2 ? 'wounded' : 'attacking'
@@ -177,7 +179,7 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
         status: 'accepted', participationAwarded, token, rolled, armor, damage, previousHp: raid.hp, hp, stage, hits,
         nextAt: hp > 0 ? at + raidCooldownMs : null,
         openingBlock: raid.opening_block, confirmedBlock,
-        ...(bonus ? { companionBonus: bonus } : {}),
+        ...(bonus ? { companionBonus: bonus, miniBeanyDamage } : {}),
       })
     })
   }
