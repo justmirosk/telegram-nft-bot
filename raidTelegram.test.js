@@ -72,7 +72,7 @@ function setup(t, { testChat = chat, testTopic = topic } = {}) {
     return events.get('callback_query')({ id, data: 'raid-hit', from: { id: player },
       message: { chat: { id: Number(testChat), type: 'supergroup' }, message_id: post, message_thread_id: thread } })
   }
-  return { bot, actions, errors, engine, evidence, privateMessage, groupMessage, pick, tap, launchOnce }
+  return { bot, actions, errors, engine, evidence, privateMessage, groupMessage, pick, tap, launchOnce, setClock: at => { clock = at } }
 }
 
 test('rehearsal launches in the test topic, selects a MiniBeany privately and changes artwork in place', async t => {
@@ -107,9 +107,9 @@ test('rehearsal launches in the test topic, selects a MiniBeany privately and ch
   await f.groupMessage('/attack', { player: 52, id: 27, at: 20_000, damageRoll: 5 })
   await f.groupMessage('/attack', { player: 53, id: 28, at: 60_000, damageRoll: -5 })
   assert.equal(f.actions.at(-1).media.media, 'wounded-photo')
-  await f.groupMessage('/attack', { id: 29, at: 299_000 })
+  await f.groupMessage('/attack', { id: 29, at: 119_000 })
   assert.match(f.actions.at(-1).text, /1 second\./)
-  await f.groupMessage('/attack', { id: 30, at: 300_000 })
+  await f.groupMessage('/attack', { id: 30, at: 120_000 })
   await f.groupMessage('/attack', { player: 52, id: 31, at: 320_000, damageRoll: -10 })
   await f.groupMessage('/attack', { player: 53, id: 32, at: 360_000, damageRoll: 5 })
   assert.match(f.actions.at(-2).text, /Victory for Polarim!/)
@@ -320,7 +320,7 @@ test('the Telegram and Web3 clients send the expected rehearsal requests over HT
   assert.equal(engine.latest(chat, topic).state, 'defeated')
 })
 
-test('the shared bot reuses a production Telegram link and reads Tribe from Preview', async () => {
+test('the shared bot reads linked wallet and Tribe from the shared account origin', async () => {
   const wallet = walletOf('51')
   const requests = []
   const adapter = createRaidEvidence({
@@ -341,7 +341,7 @@ test('the shared bot reuses a production Telegram link and reads Tribe from Prev
   assert.equal((await adapter.verify('51', '77', '42', wallet, true)).tribe, null)
   assert.deepEqual(requests, [
     ['https://www.beaniscrolls.com', '/api/connected-accounts/telegram/citizen', 'Bearer production-secret'],
-    ['https://gems-testnet.beaniscrolls.site', '/api/represented-tribe', undefined],
+    ['https://www.beaniscrolls.com', '/api/represented-tribe', undefined],
     ['https://www.beaniscrolls.com', '/api/connected-accounts/telegram/citizen', 'Bearer production-secret'],
   ])
 })
@@ -392,7 +392,7 @@ test('attack button is scoped to the boss post and records one participation rew
   await f.tap('first-hit')
   const hit = f.actions.find(action => action.type === 'message' && action.text.includes('dealt 100 damage'))
   assert.equal(hit.chat, Number(chat))
-  assert.equal(hit.text.split('\n')[2], 'Next attack in 5 minutes.')
+  assert.equal(hit.text.split('\n')[2], 'Next attack in 2 minutes.')
   assert.ok(f.actions.at(-1).media.caption.includes('🟥'.repeat(8) + '⬛'.repeat(2)))
   assert.equal(hit.options.message_thread_id, 41)
   assert.deepEqual(hit.options.reply_parameters, { message_id: 20 })
@@ -402,7 +402,7 @@ test('attack button is scoped to the boss post and records one participation rew
   await f.tap('cooldown')
   const cooldown = f.actions.at(-1)
   assert.equal(cooldown.type, 'message')
-  assert.match(cooldown.text, /Next attack in 300 seconds/)
+  assert.match(cooldown.text, /Next attack in 120 seconds/)
   assert.deepEqual(cooldown.options.reply_parameters, { message_id: 20 })
   await f.groupMessage('/attack', { at: 300_000 })
   assert.equal(f.engine.getRaid(raid.id).hp, 400)
@@ -578,6 +578,7 @@ test('slow shared Telegram post edits do not hold player attack checks open', as
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(f.engine.latest(chat, topic).hp, 400)
     assert.equal(f.actions.filter(action => /dealt 100 damage/.test(action.text || '')).length, 2)
+    f.setClock(120_000)
     const repeat = f.tap('busy-update-third', 51)
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(f.engine.latest(chat, topic).hp, 300)

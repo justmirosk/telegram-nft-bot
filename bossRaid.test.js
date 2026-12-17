@@ -84,15 +84,15 @@ test('six accepted hits reproduce the raid and persist the winning prizes', t =>
   ])
 })
 
-test('cooldown rejects early attacks and the seventh attack preserves HP', t => {
+test('cooldown rejects early attacks and the seventh attack is allowed', t => {
   const { engine, hit } = fixture(t, 3600)
   assert.equal(hit(attack('1', '78'), 0).hits, 1)
-  assert.deepEqual(hit(attack('early', '78'), 299_000), { status: 'cooldown', nextAt: 300_000 })
+  assert.deepEqual(hit(attack('early', '78'), 119_000), { status: 'cooldown', nextAt: 120_000 })
   for (let index = 1; index < 6; index++) {
-    assert.equal(hit(attack(String(index + 1), '78'), index * 300_000).hits, index + 1)
+    assert.equal(hit(attack(String(index + 1), '78'), index * 120_000).hits, index + 1)
   }
-  assert.deepEqual(hit(attack('cap', '78'), 1_800_000), { status: 'cap' })
-  assert.equal(engine.getRaid('raid').hp, 3000)
+  assert.equal(hit(attack('seventh', '78'), 720_000).hits, 7)
+  assert.equal(engine.getRaid('raid').hp, 2900)
 })
 
 test('scope, missing evidence, transfers and relinks preserve attack history', t => {
@@ -177,5 +177,16 @@ test('monthly raid honours ignore replays and share ties', t => {
     assert.equal(leaders.length,4)
     assert.deepEqual(leaders.filter(row => row.title === 'Veteran Raider').map(row => row.score),[1,1])
     assert.deepEqual(leaders.filter(row => row.title === 'Raid Damage Champion').map(row => row.score),[100,100])
+  }
+})
+
+test('Companion Power applies in rehearsal and is ignored by the live engine', t => {
+  for (const live of [false, true]) {
+    const engine = openBossRaid(':memory:', { live, now: () => 0, roll: () => 0 })
+    t.after(() => engine.close())
+    engine.launch({ id: 'raid', ...scope, closes: 1000, hp: 300, openingBlock: '42', beast: '1', lumens: 500 })
+    const result = engine.attack(attack('hit', '78', { ...evidenceFor('78'), companionStage: 2 }))
+    assert.equal(result.damage, live ? 100 : 115)
+    assert.equal(result.companionBonus, live ? undefined : 15)
   }
 })
