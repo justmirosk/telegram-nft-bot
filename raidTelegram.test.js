@@ -597,12 +597,13 @@ test('rehearsal admin can recover a missing victory announcement only once', asy
   const wallet = walletOf('51')
   f.engine.launch({ id: 'recover', chat, topic, post: '20', closes: 3600000, openingBlock: '42',
     hp: 20, beast: '8', lumens: 200, display: { name: 'Cindermaw', attacking: 'alive', wounded: 'alive', defeated: 'defeated' } })
-  const hit = f.engine.attack({ chat, topic, post: '20', message: 'final', player: '51', evidence: {
+  const hit = f.engine.attack({ chat, topic, post: '20', message: 'final', player: '51', winnerUsername: 'TestFighter', evidence: {
     wallet, token: '77', openingBlock: '42', confirmedBlock: '43', openingOwner: wallet, confirmedOwner: wallet, tribe: 'polaris', companionStage: 0,
   } })
   assert.equal(hit.stage, 'defeated')
   await f.privateMessage('/raidadmin finish')
   assert.equal(f.actions[0].media, 'defeated')
+  assert.match(f.actions[0].options.caption, /Congrats @TestFighter!!!<\/b>\nCindermaw is defeated\./)
   assert.equal(f.actions[1].chat, chat)
   assert.match(f.actions[1].text, /Victory for Polarim/)
   assert.match(f.actions[1].text, /Companion damage:<\/b> \+5/)

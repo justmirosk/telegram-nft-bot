@@ -294,7 +294,9 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
         const release = artworkRetention?.hold(display)
         try {
           const beast = display.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-          const caption = [`<b>${beast} defeated!</b>`, `<i>Boss HP 0/${raid.max_hp}</i>`, '⬛'.repeat(10)].join('\n')
+          const winner = /^[a-z0-9_]{1,32}$/i.test(result.winnerUsername ?? '')
+            ? '@' + result.winnerUsername : 'MiniBeany ' + tokenNumber(result.token)
+          const caption = [`<b>Congrats ${winner}!!!</b>`, `${beast} is defeated.`, `<i>Boss HP 0/${raid.max_hp}</i>`, '⬛'.repeat(10)].join('\n')
           const options = { ...target, parse_mode: 'HTML', reply_parameters: { message_id: Number(raid.post) } }
           try {
             await retryAfterFloodLimit(() => bot.sendPhoto(chat, photoSource(display.defeated), { ...options, caption }))
@@ -316,7 +318,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     }
   }
 
-  async function strike(raid, player, message, reply) {
+  async function strike(raid, player, message, reply, winnerUsername) {
     if (processing.has(player)) return reply('Your previous attack is still being checked.')
     processing.add(player)
     let checking = true
@@ -326,7 +328,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
       processing.delete(player)
     }
     try {
-      const request = { chat, topic, post: raid.post, message, player }
+      const request = { chat, topic, post: raid.post, message, player, winnerUsername }
       let result = engine.attack(request)
       if (result.status === 'retry') {
         const wallet = await evidence.linkedWallet(player)
@@ -375,7 +377,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     if (!raid || String(msg.reply_to_message?.message_id) !== raid.post) {
       return respond(msg, 'Reply directly to the current boss post with /attack.')
     }
-    return strike(raid, player, String(msg.message_id), (text, options) => respond(msg, text, options))
+    return strike(raid, player, String(msg.message_id), (text, options) => respond(msg, text, options), msg.from.username)
   })
 
   async function attackFromButton(query) {
@@ -386,7 +388,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     const raid = engine.latest(chat, topic)
     if (!raid || String(msg.message_id) !== raid.post) return reply('This boss post is no longer current.')
     try {
-      await strike(raid, String(query.from.id), 'callback:' + query.id, reply)
+      await strike(raid, String(query.from.id), 'callback:' + query.id, reply, query.from.username)
     } catch (error) {
       onError('Raid button attack failed:', error?.name || 'Error', /^BeaniScrolls lookup HTTP \d{3}$|^Invalid raid Profile evidence$|^Finalized RPC state is stale$/.test(error?.message || '') ? error.message : '', error?.code || '', String(error?.stack || '').split('\n').slice(1,5).join('\n'))
       await reply(retryText).catch(() => {})
