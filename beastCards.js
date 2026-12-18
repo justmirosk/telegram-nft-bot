@@ -3,7 +3,7 @@ const { createRaidEvidence } = require('./raidEvidence')
 const { liveArenaDestination } = require('./arenaDestination')
 const PREVIEW = 'https://gems-testnet.beaniscrolls.site'
 const PRODUCTION = 'https://beaniscrolls.site'
-const COMMAND = /^\/bwid([0-9]{1,78})?(?:@([A-Za-z0-9_]{5,32}))?\s*$/i
+const COMMAND = /^\/bwid([0-9]{1,78})?(?:@([A-Za-z0-9_]{5,32}))?(?:[ \t]+([0-9]{1,78}))?\s*$/i
 const MAX_ID = (1n << 256n) - 1n
 function cardId(value) {
   if (typeof value !== 'string' || !/^\d{1,78}$/.test(value)) return null
@@ -94,13 +94,16 @@ async function assignedCard(fetcher, linkedWallet, senderId, key) {
 function cardHandler(bot, capture, { chat, thread, key, origin, mode }, linkedWallet, fetcher, challenge) {
   let lastAttempts = new Map(), active = false
   const handler = async (msg, match) => {
+    if (!match || (match[1] && match[3])) return
     const general = msg.message_thread_id == null || msg.message_thread_id === 1
     if (!['group','supergroup'].includes(msg.chat?.type) || String(msg.chat.id) !== chat ||
-      (thread !== null && msg.message_thread_id !== thread && !(mode === 'live' && general)) || msg.from?.is_bot || msg.sender_chat ||
-      !Number.isSafeInteger(msg.message_id) || msg.message_id < 1) return
-    const raw = match?.[1]
+      msg.from?.is_bot || msg.sender_chat || !Number.isSafeInteger(msg.message_id) || msg.message_id < 1) return
+    const raw = match[1] ?? match[3]
     let id = cardId(raw)
     if ((raw != null && id === null) || (raw == null && mode !== 'live')) return
+    // Public, numbered lookups can run in any topic of the configured live group.
+    // Keep assigned lookups and the private test route in their existing topics.
+    if (thread !== null && msg.message_thread_id !== thread && !(mode === 'live' && (general || id !== null))) return
     const suffix = match?.[2]
     if (suffix) {
       try { if ((await bot.getMe()).username?.toLowerCase() !== suffix.toLowerCase()) return } catch { return }
@@ -172,8 +175,8 @@ function registerBeastCards(bot, { env = process.env, capture = captureBeastCard
   const routes = new Map(targets.map(target => [target.chat, cardHandler(bot, capture, target, linkedWallet, fetcher, target.mode === 'live' ? challenge : null)]))
   const handler = (msg, match) => routes.get(String(msg.chat?.id))?.(msg, match)
   bot.onText(COMMAND, handler)
-  for (const target of targets) console.info(`[beast-card] ${target.mode} /bwid<ID> enabled for all minted Beasts`)
-  if (targets.some(target => target.mode === 'live')) console.info(`[beast-card] live General and Arena replies enabled; assigned Beast lookup ${linkedWallet ? 'enabled' : 'unavailable'}`)
+  for (const target of targets) console.info(`[beast-card] ${target.mode} /bwid <ID> and /bwid<ID> enabled for all minted Beasts`)
+  if (targets.some(target => target.mode === 'live')) console.info(`[beast-card] live numbered cards enabled in all group topics; General/Arena assigned Beast lookup ${linkedWallet ? 'enabled' : 'unavailable'}`)
   return { handler }
 }
 module.exports = { registerBeastCards, captureBeastCard }

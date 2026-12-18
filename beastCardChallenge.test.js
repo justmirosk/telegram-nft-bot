@@ -57,10 +57,18 @@ test('Arena click replies to the card, and automatic battles use the saved repla
  assert.equal(h.posts[0][2].reply_to_message_id,7)
  assert.ok(h.posts[0][2].reply_markup.inline_keyboard[0][0].url.endsWith('?battle='+battle))
 })
-test('wrong chats, unrelated topics, absent markup, and changed signed data never call duel',async t=>{
+test('Challenge from a card in another group topic still posts only in Beasts Arena',async t=>{
+ const h=setup(t)
+ await h.ctx.handler(h.query({},{message_thread_id:56}))
+ assert.equal(h.calls[0].opponentTokenId,'16')
+ assert.equal(h.posts.length,1)
+ assert.equal(h.posts[0][2].message_thread_id,55)
+ assert.ok(!Object.hasOwn(h.posts[0][2],'reply_to_message_id'))
+})
+
+test('wrong chats, absent markup, and changed signed data never call duel',async t=>{
  const h=setup(t)
  await h.ctx.handler(h.query({},{chat:{id:-199999,type:'supergroup'}}))
- await h.ctx.handler(h.query({},{message_thread_id:56}))
  await h.ctx.handler(h.query({},{reply_markup:undefined}))
  const bad=h.query()
  bad.data=bad.data.slice(0,-1)+(bad.data.endsWith('A')?'B':'A')
@@ -71,7 +79,7 @@ test('wrong chats, unrelated topics, absent markup, and changed signed data neve
  await h.ctx.handler(newline)
  assert.equal(h.calls.length,0)
  assert.equal(h.posts.length,0)
- assert.equal(h.answers.length,5)
+ assert.equal(h.answers.length,4)
 })
 test('numbered production card gets a callback while private Preview keeps the web link',async t=>{
   const h=setup(t)

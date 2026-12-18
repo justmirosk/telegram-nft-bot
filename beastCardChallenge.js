@@ -35,7 +35,6 @@ function registerBeastCardChallenge(bot, { env, target, linkedWallet, fetcher = 
     const originTopic = msg?.message_thread_id
     const player = String(query.from?.id || '')
     if (String(msg?.chat?.id) !== target.chat || !['group','supergroup'].includes(msg?.chat?.type) ||
-        (originTopic != null && originTopic !== 1 && originTopic !== target.thread) ||
         !msg?.from?.is_bot || !msg.photo?.length || !Number.isSafeInteger(msg.message_id) || msg.message_id < 1 ||
         query.from?.is_bot || !/^[1-9][0-9]{0,18}$/.test(player) ||
         !msg.reply_markup?.inline_keyboard?.some(row => row.some(button => button.callback_data === query.data))) {
@@ -91,7 +90,7 @@ function registerBeastCardChallenge(bot, { env, target, linkedWallet, fetcher = 
     } finally { busy.delete(requestKey) }
   }
   bot.on('callback_query',handler)
-  console.info('[beast-card] live Challenge button enabled in General and Beasts Arena')
+  console.info('[beast-card] live Challenge buttons enabled across the group; results stay in Beasts Arena')
   return { handler, button: id => buttonFor(id,target.key,target.chat) }
 }
 module.exports={registerBeastCardChallenge}
