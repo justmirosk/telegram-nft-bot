@@ -647,22 +647,15 @@ function register(bot, nftService, env = process.env, live = false, artworkReten
       })
   }
   if (!useProfile) return
+  const health = require('./raidHealth').createRaidHealth({ bot, chat, admin, nft: raidNftService, evidence })
   if (live) {
     startRewardDelivery(engine, env.PUBLISH_API_KEY)
-    Promise.all([bot.getMe(), bot.getChat(chat), evidence.openingBlock()]).then(async ([identity, group]) => {
-      const member = await bot.getChatMember(chat, identity.id)
-      if (String(group.id) !== chat || group.type !== 'supergroup' || !['administrator', 'member', 'creator'].includes(member.status)) {
-        throw new Error('Live raid group unavailable')
-      }
-      console.log('Boss Raid live preflight passed')
-    }).catch(error => console.error('Boss Raid live preflight failed:', error?.name || 'Error'))
+    void health().catch(() => console.error('Boss Raid live diagnostics unavailable'))
+  } else {
+    evidence.linkedWallet(admin).then(wallet => {
+      console.log('Boss Raid Preview account lookup ready:', wallet ? 'admin linked' : 'admin not linked')
+    }).catch(() => console.error('Boss Raid Preview account lookup unavailable'))
   }
-  evidence.linkedWallet(admin).then(wallet => {
-    console.log(live ? 'Boss Raid live account lookup ready:' : 'Boss Raid Preview account lookup ready:', Boolean(wallet) ? 'admin linked' : 'admin not linked')
-  }).catch(error => {
-    const status = /^BeaniScrolls lookup HTTP (\d{3})$/.exec(error?.message || '')?.[1]
-    console.error('Boss Raid Preview account lookup unavailable:', status || error?.name || 'Error')
-  })
   // Separate schedule storage follows each raid engine database.
   const schedule = openRaidSchedule(filename)
   if (schedule) {
@@ -706,6 +699,10 @@ function register(bot, nftService, env = process.env, live = false, artworkReten
   }
   return async function handleWebRequest(input, reply) {
     const { action, wallet, token } = input ?? {}
+    if (action === 'health-check') {
+      if (!live) return reply(400, { error: 'Live diagnostics only' })
+      return reply(200, await health())
+    }
     if (action === 'read-honours') return reply(200, { honours: engine.raidHonours() })
     if (action === 'read-selection' || action === 'save-selection') {
       if (typeof wallet !== 'string' || !/^0x[0-9a-f]{40}$/.test(wallet)) return reply(400, { error: 'Invalid wallet.' })
