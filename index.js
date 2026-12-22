@@ -308,6 +308,7 @@ process.on('unhandledRejection', (reason, promise) => {
   console.error('Unhandled rejection at:', promise, 'reason:', reason);
 });
 
+require('./evolutionDelivery').startEvolutionDelivery(bot, process.env);
 require('./arenaDelivery').startArenaDelivery(process.env);
 require('./arenaCallbacks').registerArenaCallbacks(bot);
 require('./arenaDuels').registerArenaDuels(bot);
