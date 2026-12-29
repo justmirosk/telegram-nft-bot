@@ -25,3 +25,6 @@ test('rejects forwarded posts, unlinked people and server-denied ownership witho
 test('refreshes expiry and website refusals without approving a fight',async()=>{
  const x=await setup(async body=>{assert.equal(body.action,'status');return Response.json({status:'expired'});});try{await x.worker.refresh();assert.equal(x.edits[0][1].reply_markup.inline_keyboard.length,0);assert.equal(JSON.parse(fs.readFileSync(x.file)).status,'expired');}finally{x.close();}
 });
+
+test('missing challenge is reconciled and no longer polled',async()=>{const x=await setup(async()=>Response.json({error:'Challenge unavailable'},{status:404}));try{await x.worker.refresh();await x.worker.refresh();assert.equal(x.calls.length,1);assert.equal(JSON.parse(fs.readFileSync(x.file)).status,'unavailable');}finally{x.close();}});
+test('temporary failures back off without discarding pending challenge',async()=>{const x=await setup(async()=>Response.json({error:'Unavailable'},{status:503}));try{await x.worker.refresh();await x.worker.refresh();assert.equal(x.calls.length,1);const record=JSON.parse(fs.readFileSync(x.file));assert.equal(record.status,'pending');assert.ok(record.nextStatusCheck>Date.now());}finally{x.close();}});
