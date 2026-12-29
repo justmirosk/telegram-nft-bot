@@ -43,7 +43,15 @@ function registerArenaCallbacks(bot, { env=process.env, fetcher=fetch, linkedWal
     await Promise.all(pending.map(async record=>{
       try {
         const state=await call(record,'status');
-        if(state.status==='pending') return;
+        if(state.status==='pending') {
+          const file=fileFor(record.environment,record.id);
+          const latest=JSON.parse(fs.readFileSync(file,'utf8'));
+          if(latest.status==='pending' && latest.statusCheckFailures) {
+            const temp=file+'.'+randomUUID()+'.tmp';
+            fs.writeFileSync(temp,JSON.stringify({...latest,statusCheckFailures:0,nextStatusCheck:0}),{mode:0o600});fs.renameSync(temp,file);
+          }
+          return;
+        }
         await update(record,state);
       } catch(error) {
         const file=fileFor(record.environment,record.id);
