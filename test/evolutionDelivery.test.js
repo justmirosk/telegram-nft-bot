@@ -57,3 +57,23 @@ test('only private production evolution notices; retry receipts without duplicat
   assert.equal(sent.length, 1);
   assert.equal(receipts.at(-1).status, 'uncertain');
 });
+
+test('requalified milestone uses a new receipt cycle without repeating old notices', async t => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'evolution-cycle-'));
+  t.after(() => fs.rmSync(dir, {recursive:true,force:true}));
+  const env = {PUBLISH_ENABLED:'true',PUBLISH_API_KEY:'x'.repeat(40),BOSS_RAID_ADMIN_ID:'123456789',PUBLISH_STATE_DIR:dir};
+  const alert = {token_id:'7',stage:2,audience:'admin',text:'Ascended',cycle:1};
+  const queue = [{...alert,cycle:0},alert,alert], sent=[], receipts=[];
+  const fetcher = async (_url, opts) => {
+    const body=JSON.parse(opts.body);
+    if(body.action==='claim') return {ok:true,json:async()=>({alert:queue.shift()})};
+    receipts.push(body);return {ok:true,json:async()=>({ok:true})};
+  };
+  const bot={sendMessage:async(...a)=>sent.push(a)};
+  const poller=startEvolutionDelivery(bot,env,fetcher);
+  try { await poller.poll();await poller.poll();await poller.poll(); } finally {poller.stop();}
+  assert.equal(sent.length,2);
+  assert.equal(receipts[0].cycle,undefined);
+  assert.equal(receipts[1].cycle,1);
+  assert.equal(receipts[2].cycle,1);
+});

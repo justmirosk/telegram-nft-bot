@@ -7,12 +7,13 @@ const { join } = require('node:path');
 // ambiguous Telegram send. The website can surface uncertain results for review.
 const origin = 'https://beaniscrolls.site';
 const prefix = 'beast-evolution-';
-const markerName = /^(\d{1,15})-([1-4])\.uncertain$/;
+const markerName = /^(\d{1,15})-([1-4])(?:-r([1-9]\d*))?\.uncertain$/;
 
 function validAlert(item) {
   return item && item.audience === 'admin'
     && typeof item.token_id === 'string' && /^[0-9]{1,15}$/.test(item.token_id)
     && [1, 2, 3, 4].includes(item.stage)
+    && (item.cycle === undefined || (Number.isSafeInteger(item.cycle) && item.cycle >= 0))
     && typeof item.text === 'string' && item.text.length > 0 && item.text.length <= 4096;
 }
 
@@ -50,11 +51,11 @@ function startEvolutionDelivery(bot, env = process.env, fetcher = fetch, filesys
     if (!response.ok) throw new Error('Evolution endpoint unavailable');
     return await response.json();
   };
-  const id = item => prefix + item.token_id + '-' + item.stage;
+  const id = item => prefix + item.token_id + '-' + item.stage + (item.cycle > 0 ? '-r' + item.cycle : '');
   async function settle(item) {
     const base = id(item);
     const status = exists(base + '.sent') ? 'sent' : 'uncertain';
-    const result = await request({ action: 'receipt', token_id: item.token_id, stage: item.stage, audience: 'admin', status });
+    const result = await request({ action: 'receipt', token_id: item.token_id, stage: item.stage, audience: 'admin', status, ...(item.cycle > 0 ? {cycle:item.cycle} : {}) });
     if (result?.ok !== true) throw new Error('Evolution receipt unconfirmed');
     makeMarker(base + '.ack');
   }
@@ -67,7 +68,7 @@ function startEvolutionDelivery(bot, env = process.env, fetcher = fetch, filesys
       for (const file of filesystem.readdirSync(dir)) {
         const match = file.startsWith(prefix) && markerName.exec(file.slice(prefix.length));
         if (!match) continue;
-        const item = { token_id: match[1], stage: Number(match[2]), audience: 'admin' };
+        const item = { token_id: match[1], stage: Number(match[2]), ...(match[3] ? {cycle:Number(match[3])} : {}), audience: 'admin' };
         if (!exists(id(item) + '.ack')) await settle(item);
       }
       const { alert } = await request({ action: 'claim' });
