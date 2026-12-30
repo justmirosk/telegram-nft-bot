@@ -64,6 +64,6 @@ function registerArenaDuels(bot, { env = process.env, fetcher = fetch, linkedWal
     finally { busy.delete(busyKey); }
   };
   bot.onText(/^\/bwduel(?:@([A-Za-z0-9_]+))?\s*$/i, handler);
-  return { handler };
+  return { handler, chatIds: [...new Set([liveChat, previewTarget?.chat_id].filter(Boolean).map(String))] };
 }
 module.exports = { registerArenaDuels, duelRequestKey };

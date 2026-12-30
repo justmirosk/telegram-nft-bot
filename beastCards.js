@@ -177,6 +177,6 @@ function registerBeastCards(bot, { env = process.env, capture = captureBeastCard
   bot.onText(COMMAND, handler)
   for (const target of targets) console.info(`[beast-card] ${target.mode} /bwid <ID> and /bwid<ID> enabled for all minted Beasts`)
   if (targets.some(target => target.mode === 'live')) console.info(`[beast-card] live numbered cards enabled in all group topics; General/Arena assigned Beast lookup ${linkedWallet ? 'enabled' : 'unavailable'}`)
-  return { handler }
+  return { handler, chatIds: [...routes.keys()] }
 }
 module.exports = { registerBeastCards, captureBeastCard }
