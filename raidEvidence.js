@@ -4,7 +4,7 @@ const PRODUCTION_ORIGINS = new Set(['https://www.beaniscrolls.com', 'https://bea
 const TOKEN_COUNT = 101
 const BATCH_SIZE = 8
 
-function createRaidEvidence({ nftService, secret, accountLookup, profile, fetcher = fetch }) {
+function createRaidEvidence({ nftService, secret, accountLookup, profile, rehearsalCompanionPower = false, fetcher = fetch }) {
   let accountOrigin = PREVIEW_ORIGIN
   let accountSecret = secret
   if (accountLookup) {
@@ -15,9 +15,10 @@ function createRaidEvidence({ nftService, secret, accountLookup, profile, fetche
     if (accountOrigin === 'https://beaniscrolls.com') accountOrigin = 'https://www.beaniscrolls.com'
     accountSecret = accountLookup.secret
   }
-  async function lookup(path, key, value, headers = {}, origin = PREVIEW_ORIGIN) {
+  async function lookup(path, key, value, headers = {}, origin = PREVIEW_ORIGIN, params = {}) {
     const url = new URL(path, origin)
     url.searchParams.set(key, value)
+    for (const [name, param] of Object.entries(params)) url.searchParams.set(name, param)
     const response = await fetcher(url, {
       headers, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12_000),
     })
@@ -45,7 +46,7 @@ function createRaidEvidence({ nftService, secret, accountLookup, profile, fetche
     return (await nftService.getHolderAtBlock(token, block)).toLowerCase()
   }
 
-  async function victoryFighter(token, wallet) {
+  async function victoryFighter(token, wallet, companionBeastId) {
     const origin = accountOrigin
     async function read(path, params) {
       try {
@@ -57,20 +58,43 @@ function createRaidEvidence({ nftService, secret, accountLookup, profile, fetche
         return null
       }
     }
-    const [metadata, overrides] = await Promise.all([
+    const [metadata, overrides, beast] = await Promise.all([
       read('/api/nfts', { chain: 'bnb', tokenId: token }),
       wallet ? read('/api/minibeany-holder-overrides', { address: wallet }) : null,
+      companionBeastId ? read('/api/nfts', { chain: 'eth', tokenId: companionBeastId,
+        contract: '0xeb7d6f930756395aedd0defad785b2d8269f0a69' }) : null,
     ])
     const entries = Array.isArray(overrides?.overrides) ? overrides.overrides : []
     const nickname = entries.find(entry => String(entry?.token_id) === token)?.nickname
     const cachedUrl = metadata?.nft?.image?.cachedUrl
     const image = typeof cachedUrl === 'string' && /^https:\/\/nft2-cdn\.alchemy\.com\/bnb-mainnet\/[a-z0-9_-]+$/i.test(cachedUrl)
       ? cachedUrl : null
-    return { image, nickname: typeof nickname === 'string' ? Array.from(nickname.trim()).slice(0, 80).join('') : '' }
+    const beastImage = /^https:\/\/nft(?:2)?-cdn\.alchemy\.com\/eth-mainnet\/[a-z0-9_-]+$/i.test(beast?.nft?.image?.cachedUrl ?? '')
+      ? beast.nft.image.cachedUrl : null
+    return { image, beastImage, nickname: typeof nickname === 'string' ? Array.from(nickname.trim()).slice(0, 80).join('') : '' }
   }
+
+  const liveCompanion = profile?.live && (async (wallet, token) => {
+    try {
+      const row = await lookup('/api/connected-accounts/telegram/citizen', 'raidWallet', wallet,
+        { Authorization: 'Bearer ' + profile.key }, accountOrigin, { raidMiniBeanyId: token })
+      if (row.linked !== true || row.wallet !== wallet) throw new Error('Invalid live companion wallet')
+      if (row.companionStage === null) return {}
+      if (!Number.isInteger(row.companionStage) || row.companionStage < 0 || row.companionStage > 4
+        || typeof row.companionBeastId !== 'string' || !/^(0|[1-9]\d{0,77})$/.test(row.companionBeastId)) {
+        throw new Error('Invalid live companion evidence')
+      }
+      return { companionStage: row.companionStage, companionBeastId: row.companionBeastId }
+    } catch (error) {
+      const status = /^BeaniScrolls lookup HTTP (\d{3})$/.exec(error?.message ?? '')?.[1]
+      console.warn('Live raid companion verification unavailable:', status || error?.name || 'Error')
+      return {}
+    }
+  })
 
   return {
     victoryFighter,
+    liveCompanion,
     profileSelection: profile && (async wallet => {
       const data = await lookup('/api/boss-raid/profile', 'address', wallet, { Authorization: 'Bearer ' + profile.key }, accountOrigin)
       if ((data.tribe !== null && !TRIBES.has(data.tribe))
@@ -121,7 +145,31 @@ function createRaidEvidence({ nftService, secret, accountLookup, profile, fetche
         ? selection?.tribe ?? await representedTribe(wallet)
         : null
       if (await linkedWallet(player) !== wallet) return null
-      return { wallet, token, openingOwner, confirmedOwner, openingBlock, confirmedBlock, tribe }
+      if (liveCompanion && confirmedOwner === wallet) {
+        return { wallet, token, openingOwner, confirmedOwner, openingBlock, confirmedBlock, tribe,
+          ...await liveCompanion(wallet, token) }
+      }
+      let companionStage = null
+      let companionBeastId
+      if (rehearsalCompanionPower && openingOwner === wallet && confirmedOwner === wallet) {
+        const companion = accountLookup && profile
+          ? await lookup('/api/connected-accounts/telegram/citizen', 'raidWallet', wallet,
+            { Authorization: 'Bearer ' + profile.key }, PREVIEW_ORIGIN, { raidMiniBeanyId: token })
+          : await lookup('/api/connected-accounts/telegram/citizen', 'telegramUserId', player,
+            { Authorization: 'Bearer ' + secret }, PREVIEW_ORIGIN, { raidMiniBeanyId: token })
+        if (companion.linked === true && companion.wallet === wallet) {
+          companionStage = companion.companionStage
+          if (typeof companion.companionBeastId === 'string' && /^(0|[1-9]\d{0,77})$/.test(companion.companionBeastId)) {
+            companionBeastId = companion.companionBeastId
+          }
+          if (companionStage !== null && (!Number.isInteger(companionStage) || companionStage < 0 || companionStage > 4)) {
+            throw new Error('Invalid rehearsal companion stage')
+          }
+        }
+      }
+      return { wallet, token, openingOwner, confirmedOwner, openingBlock, confirmedBlock, tribe,
+        ...(companionStage !== null ? { companionStage, companionBeastId } : {}),
+      }
     },
   }
 }

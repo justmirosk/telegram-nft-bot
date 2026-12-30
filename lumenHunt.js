@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { pickStory } = require('./lumenHuntStories');
 const DATA_FILE = process.env.LUMEN_HUNT_DATA_FILE || '/data/lumen-hunt.json';
 const GROUP_IDS = new Set((process.env.LUMEN_HUNT_GROUP_ID || '').split(',').map(id => id.trim()).filter(Boolean));
 const ADMIN_IDS = new Set((process.env.LUMEN_HUNT_ADMIN_IDS || '').split(',').map(s => s.trim()).filter(Boolean));
@@ -406,7 +407,7 @@ function register(bot) {
     const state=load(), key=userId+':'+day;
     if(state.hunts[key]) return bot.answerCallbackQuery(q.id,{text:'You have already hunted today!'});
     const lumens=roll(PATHS[choice].weights), lines=STORIES[choice][lumens];
-    const story=lines[crypto.randomInt(lines.length)];
+    const story=pickStory(state,userId,choice,lumens,lines);
     state.hunts[key]={userId,name:displayName(q.from),day,week:weekKey(new Date()),path:choice,lumens,at:new Date().toISOString()};
     if (lumens > 0) state.hunts[key].sync = { rewardId: crypto.randomUUID(), status: 'pending', nextAttempt: 0 };
     save(state);

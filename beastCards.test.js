@@ -113,26 +113,44 @@ test('browser fetch pins the bearer and card renderer to the requested ID', asyn
   assert.equal(closed,true)
 })
 
-test('live card replies do not leak into unrelated topics or groups', async () => {
+test('numbered commands use their source topic in the live group, without widening the test scope', async () => {
   const called=[]
   const h=harness({...config, BEAST_CARD_TELEGRAM_LIVE_ENABLED:'true',BEAST_CARD_TELEGRAM_LIVE_KEY:'live'.repeat(10),BEAST_ARENA_TOPIC_ID:'55'},
     async (opts)=>{called.push(opts);return Buffer.from('mock PNG')})
   const live={chat:{id:-100111,type:'supergroup'},message_thread_id:55}
-  await h.receive('/bwid13', {...live,message_thread_id:56,message_id:101})
-  await h.receive('/bwid13', {...live,chat:{id:-100999,type:'supergroup'},message_id:102})
+  for (const command of ['/bwid', '/bwid16 13', '/bwid 16 extra', '/bwid@OtherBot 16', '/bwid\n16']) {
+    await h.receive(command, {...live,message_thread_id:56,message_id:101})
+  }
+  await h.receive('/bwid 13', {...live,chat:{id:-100999,type:'supergroup'},message_id:102})
+  await h.receive('/bwid 13', {message_thread_id:8})
   assert.equal(h.sent.length,0)
+  await h.receive('/bwid 13', {...live,message_thread_id:56,message_id:101})
+  await h.receive('/bwid13', {...live,message_thread_id:56,message_id:101})
+  await h.receive('/bwid@PreviewBot 16', {...live,message_thread_id:57,message_id:102})
   await h.receive('/bwid13', {...live,message_id:103})
   await h.receive('/bwid17', {message_id:103})
-  assert.deepEqual(called.map(x=>[x.origin,x.id,x.key.slice(0,4)]),[
-    ['https://beaniscrolls.site','13','live'],
-    ['https://gems-testnet.beaniscrolls.site','17','test'],
+  assert.deepEqual(called.map(x=>[x.origin,x.id]),[
+    ['https://beaniscrolls.site','13'],
+    ['https://beaniscrolls.site','16'],
+    ['https://beaniscrolls.site','13'],
+    ['https://gems-testnet.beaniscrolls.site','17'],
   ])
-  assert.equal(h.sent[0][1],'-100111')
-  assert.equal(h.sent[0][3].message_thread_id,55)
+  assert.deepEqual(h.sent.map(x=>[x[1],x[3].message_thread_id,x[3].reply_to_message_id]),[
+    ['-100111',56,101], ['-100111',57,102], ['-100111',55,103], ['-100222',7,103],
+  ])
   assert.deepEqual(h.sent[0][3].reply_markup.inline_keyboard[0].map(x=>x.url),[
     'https://beaniscrolls.site/sanctuary/bestiary?beast=13','https://beaniscrolls.site/sanctuary/arena?opponent=13',
   ])
 })
+
+test('a live render error stays in the source topic', async () => {
+  const h=harness({...config,BEAST_CARD_TELEGRAM_LIVE_ENABLED:'true',BEAST_CARD_TELEGRAM_LIVE_KEY:'live'.repeat(10),BEAST_ARENA_TOPIC_ID:'55'},
+    async ()=>{throw Error('offline')})
+  await h.receive('/bwid 16',{chat:{id:-100111,type:'supergroup'},message_thread_id:56})
+  assert.deepEqual(h.sent,[['message','-100111','Could not render Beast #16’s card. Try /bwid16 again in a new message.',
+    {reply_to_message_id:9,message_thread_id:56}]])
+})
+
 test('overlapping test/live destinations and credentials fail closed', async () => {
   const env={...config,BEAST_CARD_TELEGRAM_LIVE_ENABLED:'true',BEAST_CARD_TELEGRAM_LIVE_KEY:'live'.repeat(10)}
   assert.equal(harness({...env,PUBLISH_DESTINATIONS:JSON.stringify({'beaniscrolls-test':{chat_id:'-100111'}})}).result,null)

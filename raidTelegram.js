@@ -65,6 +65,8 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
   let currentSelectionRaid
   let adminBusy = false
   let rendering = Promise.resolve()
+  let renderRevision = 0
+  const announcing = new Set()
 
   function selectionFor(raid) {
     if (currentSelectionRaid !== raid.id) {
@@ -123,16 +125,31 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     return [`<b>${name}</b>`, `<i>${hp}</i>`, ...details].join('\n')
   }
 
+  async function retryAfterFloodLimit(send) {
+    try {
+      return await send()
+    } catch (error) {
+      const response = error?.response
+      const seconds = response?.body?.parameters?.retry_after
+      if (response?.statusCode !== 429 || !Number.isInteger(seconds) || seconds < 1 || seconds > 60) throw error
+      await new Promise(resolve => setTimeout(resolve, seconds * 1000))
+      return send()
+    }
+  }
+
   function updatePost(raidId) {
+    const revision = ++renderRevision
     const display = engine.display(raidId)
     const release = artworkRetention?.hold(display)
     const update = rendering.then(async () => {
+      if (revision !== renderRevision) return
       const raid = engine.getRaid(raidId)
       if (!raid || !display) return
       try {
-        await bot.editMessageMedia({ type: 'photo', media: photoSource(display[phase(raid)], true), caption: caption(raid, display), parse_mode: 'HTML' }, {
+        const edit = () => bot.editMessageMedia({ type: 'photo', media: photoSource(display[phase(raid)], true), caption: caption(raid, display), parse_mode: 'HTML' }, {
           chat_id: chat, message_id: Number(raid.post), reply_markup: attackButton(raid.state === 'active'),
         })
+        await edit()
       } catch (error) {
         if (!String(error?.message).includes('message is not modified')) onError('Raid artwork update failed:', error?.message)
       }
@@ -189,11 +206,25 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     return `Next attack in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`
   }
 
+  function damageLines(name, result) {
+    if (!result.companionBonus) return [`<b>${name} dealt ${result.damage} damage.</b>`]
+    // Older recorded hits can have a capped MiniBeany contribution.
+    const miniBeanyDamage = result.rawMiniBeanyDamage ?? Math.max(0,
+      (result.rolled > 10 ? result.rolled : 110 + result.rolled) - result.armor)
+    const total = miniBeanyDamage + result.companionBonus
+    return [
+      `<b>${name} damage:</b> ${miniBeanyDamage}`,
+      `<b>Companion damage:</b> +${result.companionBonus}`,
+      `<b>Total damage:</b> ${total}`,
+      ...(total > result.damage ? [`<b>Boss HP removed:</b> ${result.damage}`] : []),
+    ]
+  }
+
   function attackResponse(result) {
     switch (result.status) {
       case 'accepted':
         return [
-          `<b>MiniBeany ${tokenNumber(result.token)} dealt ${result.damage} damage.</b>`,
+          ...damageLines('MiniBeany ' + tokenNumber(result.token), result),
           `<i>Boss HP ${result.hp}/${result.maxHp}</i>`,
           result.nextAt ? `Next attack in ${raidCooldownMs(live) / 60_000} minutes.` : 'You can attack again now.',
           ...(result.participationAwarded ? [live ? 'You earned 25 participation Lumens.' : 'You earned 25 mock participation Lumens.'] : []),
@@ -214,16 +245,31 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     const tribe = tribeNames[entrant?.tribe]
     const beast = engine.display(raid.id)?.name || 'the Beast'
     const fighter = evidence.victoryFighter
-      ? await evidence.victoryFighter(result.token, entrant?.wallet).catch(() => ({})) : {}
+      ? await evidence.victoryFighter(result.token, entrant?.wallet, result.companionBeastId).catch(() => ({})) : {}
     const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     const name = escape(fighter.nickname || 'MiniBeany ' + tokenNumber(result.token))
     const caption = [
       `<b>${tribe ? 'Victory for ' + tribe + '!' : 'Beast defeated!'}</b>`,
-      `<b>${name} dealt ${result.damage} damage.</b>`,
+      ...damageLines(name, result),
       `<i>Boss HP 0/${raid.max_hp}</i>`,
       `${name} landed the final blow on ${escape(beast)}.`,
       ...(tribe ? [`<b>${raid.lumens} ${live ? '' : 'mock '}Lumens for ${tribe}.</b>`] : []),
     ].join('\n')
+    if (fighter.image && fighter.beastImage) {
+      const pair = await require('./raidCompanionPortrait').renderCompanionPortrait(fighter.image, fighter.beastImage)
+        .catch(() => null)
+      if (pair) {
+        try {
+          await bot.sendPhoto(chat, pair, { ...target, caption, parse_mode: 'HTML',
+            reply_parameters: { message_id: Number(raid.post) } }, {
+            filename: 'raid-companions.jpg', contentType: 'image/jpeg',
+          })
+          return
+        } catch (error) {
+          if (error?.response?.statusCode !== 400) throw error
+        }
+      }
+    }
     if (fighter.image) {
       try {
         await bot.sendPhoto(chat, fighter.image, { ...target, caption, parse_mode: 'HTML',
@@ -236,7 +282,43 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     return reply(caption, { parse_mode: 'HTML' })
   }
 
-  async function strike(raid, player, message, reply) {
+  async function deliverVictory(raid, player, result, reply) {
+    const delivery = 'victory:' + raid.id
+    if (engine.hasLaunch(delivery)) return 'already posted'
+    if (announcing.has(delivery)) return 'being posted'
+    announcing.add(delivery)
+    try {
+      const defeatedPost = 'defeat-artwork:' + raid.id
+      if (!engine.hasLaunch(defeatedPost)) {
+        const display = engine.display(raid.id)
+        const release = artworkRetention?.hold(display)
+        try {
+          const beast = display.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+          const winner = /^[a-z0-9_]{1,32}$/i.test(result.winnerUsername ?? '')
+            ? '@' + result.winnerUsername : 'MiniBeany ' + tokenNumber(result.token)
+          const caption = [`<b>Congrats ${winner}!!!</b>`, `${beast} is defeated.`, `<i>Boss HP 0/${raid.max_hp}</i>`, '⬛'.repeat(10)].join('\n')
+          const options = { ...target, parse_mode: 'HTML', reply_parameters: { message_id: Number(raid.post) } }
+          try {
+            await retryAfterFloodLimit(() => bot.sendPhoto(chat, photoSource(display.defeated), { ...options, caption }))
+          } catch (error) {
+            if (error?.response?.statusCode !== 400 && error?.code !== 'ENOENT') throw error
+            await retryAfterFloodLimit(() => bot.sendMessage(chat, caption, options))
+          }
+          engine.claimLaunch(defeatedPost)
+        } finally {
+          release?.()
+        }
+      }
+      await retryAfterFloodLimit(() => announceVictory(raid, player, result, reply))
+      engine.claimLaunch(delivery)
+      return 'posted'
+    } finally {
+      announcing.delete(delivery)
+      await updatePost(raid.id)
+    }
+  }
+
+  async function strike(raid, player, message, reply, winnerUsername) {
     if (processing.has(player)) return reply('Your previous attack is still being checked.')
     processing.add(player)
     let checking = true
@@ -246,8 +328,15 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
       processing.delete(player)
     }
     try {
-      const request = { chat, topic, post: raid.post, message, player }
+      const request = { chat, topic, post: raid.post, message, player, winnerUsername }
       let result = engine.attack(request)
+      if (result.status === 'retry' && live && evidence.liveCompanion) {
+        const entrant = engine.entrant(raid.id, player)
+        if (entrant) {
+          const companion = await evidence.liveCompanion(entrant.wallet, entrant.token)
+          result = engine.attack({ ...request, evidence: companion })
+        }
+      }
       if (result.status === 'retry') {
         const wallet = await evidence.linkedWallet(player)
         if (!wallet) return await reply(linkHelp)
@@ -276,9 +365,12 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
       }
       // The database has decided the hit. Telegram replies and post edits must not hold the player lock.
       finishCheck()
+      if (result.status === 'accepted' && result.stage === 'defeated') {
+        await deliverVictory(raid, player, result, reply)
+        return
+      }
       try {
-        if (result.status === 'accepted' && result.stage === 'defeated') await announceVictory(raid, player, result, reply)
-        else await reply(attackResponse({ ...result, maxHp: raid.max_hp }), result.status === 'accepted' ? { parse_mode: 'HTML' } : undefined)
+        await reply(attackResponse({ ...result, maxHp: raid.max_hp }), result.status === 'accepted' ? { parse_mode: 'HTML' } : undefined)
       } finally {
         if (result.status === 'accepted' || result.status === 'expired') await updatePost(raid.id)
       }
@@ -292,7 +384,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     if (!raid || String(msg.reply_to_message?.message_id) !== raid.post) {
       return respond(msg, 'Reply directly to the current boss post with /attack.')
     }
-    return strike(raid, player, String(msg.message_id), (text, options) => respond(msg, text, options))
+    return strike(raid, player, String(msg.message_id), (text, options) => respond(msg, text, options), msg.from.username)
   })
 
   async function attackFromButton(query) {
@@ -303,7 +395,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     const raid = engine.latest(chat, topic)
     if (!raid || String(msg.message_id) !== raid.post) return reply('This boss post is no longer current.')
     try {
-      await strike(raid, String(query.from.id), 'callback:' + query.id, reply)
+      await strike(raid, String(query.from.id), 'callback:' + query.id, reply, query.from.username)
     } catch (error) {
       onError('Raid button attack failed:', error?.name || 'Error', /^BeaniScrolls lookup HTTP \d{3}$|^Invalid raid Profile evidence$|^Finalized RPC state is stale$/.test(error?.message || '') ? error.message : '', error?.code || '', String(error?.stack || '').split('\n').slice(1,5).join('\n'))
       await reply(retryText).catch(() => {})
@@ -319,7 +411,7 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     if (entrant) {
       if (entrant.wallet !== wallet) return respond(msg, attackResponse({ status: 'ineligible' }))
       const wait = Math.max(0, Math.ceil((entrant.last_hit + raidCooldownMs(live) - now()) / 1000))
-      const timing = !live && entrant.hits === 6 ? '' : wait ? ' ' + waitMessage(entrant.last_hit + raidCooldownMs(live)) : ' Attack ready.'
+      const timing = wait ? ' ' + waitMessage(entrant.last_hit + raidCooldownMs(live)) : ' Attack ready.'
       return respond(msg, `MiniBeany ${tokenNumber(entrant.token)} · ${entrant.hits}${live ? ' hits' : '/6 hits used'} · ${engine.damageDealt(raid.id, player)} damage dealt.${timing}`)
     }
     if (evidence.profileSelection) {
@@ -399,17 +491,25 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
     return post.message_id
   }
 
-  handle(/^\/raidadmin(?:@\w+)?(?:\s+(status|launch|cancel))?\s*$/i,
+  handle(/^\/raidadmin(?:@\w+)?(?:\s+(status|launch(?:\s+\d+)?|cancel|finish))?\s*$/i,
     msg => !live && inPrivate(msg) && String(msg.from.id) === admin,
     async (msg, match) => {
       if (adminBusy) return respond(msg, 'A raid admin action is already running.')
       adminBusy = true
       try {
         const raid = engine.latest(chat, topic)
-        const action = match[1]?.toLowerCase() || 'status'
+        const [action, hpOverride] = (match[1]?.toLowerCase() || 'status').split(/\s+/)
         if (action === 'status') {
           return await respond(msg, raid ? `Rehearsal raid ${raid.state}. HP ${raid.hp}/${raid.max_hp}.`
             : 'No rehearsal raid. Use /raidadmin launch to post the configured test Beast.')
+        }
+        if (action === 'finish') {
+          if (raid?.state !== 'defeated') return await respond(msg, 'There is no defeated rehearsal raid to recover.')
+          const winner = engine.winner(raid.id)
+          if (!winner) return await respond(msg, 'The finishing hit could not be found.')
+          const status = await deliverVictory(raid, winner.player, JSON.parse(winner.result), (text, options) =>
+            bot.sendMessage(chat, text, { ...target, reply_parameters: { message_id: Number(raid.post) }, ...options }))
+          return await respond(msg, `Rehearsal victory ${status}.`)
         }
         if (action === 'cancel') {
           if (!raid || raid.state !== 'active') return await respond(msg, 'There is no open rehearsal raid.')
@@ -418,7 +518,11 @@ function registerRaidCommands(bot, { engine, evidence, settings, artworkRetentio
           return await respond(msg, `Rehearsal raid ${state}.`)
         }
         if (raid?.state === 'active') return await respond(msg, 'A raid is already open in the rehearsal topic.')
-        await postRaid(await evidence.openingBlock())
+        const hp = hpOverride === undefined ? template.hp : Number(hpOverride)
+        if (!Number.isSafeInteger(hp) || hp < 1 || hp > 1_000_000) {
+          return await respond(msg, 'Choose a starting HP from 1 to 1,000,000.')
+        }
+        await postRaid(await evidence.openingBlock(), { ...template, hp })
         return await respond(msg, 'Rehearsal raid launched.')
       } finally {
         adminBusy = false
@@ -515,10 +619,10 @@ function register(bot, nftService, env = process.env, live = false, artworkReten
     ? { url: env.BEANISCROLLS_TELEGRAM_LINK_URL, secret: env.TELEGRAM_LINK_API_SECRET }
     : undefined
   if (live && (!accountLookup || !useProfile || !env.PUBLISH_STATE_DIR)) throw new Error('Invalid live raid account configuration')
-  const engine = openBossRaid(filename, { live })
+  const engine = openBossRaid(filename, { live, liveCompanionPower: live })
   const evidence = createRaidEvidence({
-    nftService: raidNftService, secret, accountLookup,
-    profile: useProfile ? { key: env.PUBLISH_API_KEY, readToken: !live && accountLookup ? readRealSelection : engine.profileToken, live } : undefined,
+    nftService: raidNftService, secret, accountLookup, rehearsalCompanionPower: !live,
+    profile: useProfile ? { key: env.PUBLISH_API_KEY, readToken: !live && accountLookup ? wallet => engine.profileToken(wallet) ?? readRealSelection(wallet) : engine.profileToken, live } : undefined,
   })
   const configuredArtwork = retainUploadedArtwork(template, filename, env.PUBLISH_STATE_DIR)
   artworkRetention?.hold(configuredArtwork)
@@ -543,22 +647,15 @@ function register(bot, nftService, env = process.env, live = false, artworkReten
       })
   }
   if (!useProfile) return
+  const health = require('./raidHealth').createRaidHealth({ bot, chat, admin, nft: raidNftService, evidence })
   if (live) {
     startRewardDelivery(engine, env.PUBLISH_API_KEY)
-    Promise.all([bot.getMe(), bot.getChat(chat), evidence.openingBlock()]).then(async ([identity, group]) => {
-      const member = await bot.getChatMember(chat, identity.id)
-      if (String(group.id) !== chat || group.type !== 'supergroup' || !['administrator', 'member', 'creator'].includes(member.status)) {
-        throw new Error('Live raid group unavailable')
-      }
-      console.log('Boss Raid live preflight passed')
-    }).catch(error => console.error('Boss Raid live preflight failed:', error?.name || 'Error'))
+    void health().catch(() => console.error('Boss Raid live diagnostics unavailable'))
+  } else {
+    evidence.linkedWallet(admin).then(wallet => {
+      console.log('Boss Raid Preview account lookup ready:', wallet ? 'admin linked' : 'admin not linked')
+    }).catch(() => console.error('Boss Raid Preview account lookup unavailable'))
   }
-  evidence.linkedWallet(admin).then(wallet => {
-    console.log(live ? 'Boss Raid live account lookup ready:' : 'Boss Raid Preview account lookup ready:', Boolean(wallet) ? 'admin linked' : 'admin not linked')
-  }).catch(error => {
-    const status = /^BeaniScrolls lookup HTTP (\d{3})$/.exec(error?.message || '')?.[1]
-    console.error('Boss Raid Preview account lookup unavailable:', status || error?.name || 'Error')
-  })
   // Separate schedule storage follows each raid engine database.
   const schedule = openRaidSchedule(filename)
   if (schedule) {
@@ -602,6 +699,10 @@ function register(bot, nftService, env = process.env, live = false, artworkReten
   }
   return async function handleWebRequest(input, reply) {
     const { action, wallet, token } = input ?? {}
+    if (action === 'health-check') {
+      if (!live) return reply(400, { error: 'Live diagnostics only' })
+      return reply(200, await health())
+    }
     if (action === 'read-honours') return reply(200, { honours: engine.raidHonours() })
     if (action === 'read-selection' || action === 'save-selection') {
       if (typeof wallet !== 'string' || !/^0x[0-9a-f]{40}$/.test(wallet)) return reply(400, { error: 'Invalid wallet.' })

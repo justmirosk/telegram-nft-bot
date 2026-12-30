@@ -7,11 +7,10 @@ const common = [
   cmd('showid', 'Find a MiniBeany by ID'),
   cmd('start', 'Get started with MiniBeany Bot'),
 ];
-function commandScopes(env = process.env) {
+function commandScopes(env = process.env, { beastCardChats = [], duelChats = [] } = {}) {
   const groups = new Map();
   const ids = value => [...new Set(String(value || '').split(',').map(x => x.trim()).filter(x => /^-?[1-9]\d*$/.test(x)))];
-  const base = [cmd('bwduel', 'Reply to challenge another Beast'), cmd('bwid', 'Show a Beast card by ID or reply'), ...common];
-  const privateMenu = [cmd('link', 'Link your BeaniScrolls account privately'), cmd('bwid', 'Show a Beast card by ID'), ...common];
+  const privateMenu = [cmd('link', 'Link your BeaniScrolls account privately'), ...common];
   const addGroup = (id, commands) => groups.set(id, [...(groups.get(id) || []), ...commands]);
   if (env.LUMEN_HUNT_ENABLED === 'true') {
     for (const id of ids(env.LUMEN_HUNT_GROUP_ID)) addGroup(id, [
@@ -24,11 +23,13 @@ function commandScopes(env = process.env) {
       cmd('raid', 'Display current Boss Raid in raid topic'), cmd('attack', 'Reply to boss post to attack'),
     ]);
   }
+  for (const id of beastCardChats) addGroup(id, [cmd('bwid', 'Show a Beast card by ID')]);
+  for (const id of duelChats) addGroup(id, [cmd('bwduel', 'Reply to challenge another Beast')]);
   const scopes = [
     [{type:'default'}, common],
-    [{type:'all_group_chats'}, base],
+    [{type:'all_group_chats'}, common],
     [{type:'all_private_chats'}, privateMenu],
-    ...[...groups].map(([chat_id, commands]) => [{type:'chat',chat_id}, [...commands,...base]]),
+    ...[...groups].map(([chat_id, commands]) => [{type:'chat',chat_id}, [...commands,...common]]),
   ];
   if (env.LUMEN_HUNT_ENABLED === 'true') {
     const admins = ids(env.LUMEN_HUNT_ADMIN_IDS).filter(x => !x.startsWith('-'));
@@ -42,8 +43,8 @@ function commandScopes(env = process.env) {
   }
   return scopes;
 }
-async function registerCommandMenu(bot, env = process.env) {
-  for (const [scope, commands] of commandScopes(env)) {
+async function registerCommandMenu(bot, env = process.env, destinations) {
+  for (const [scope, commands] of commandScopes(env, destinations)) {
     try { await bot.setMyCommands(commands, {scope}); }
     catch (error) { console.warn('Telegram command menu registration failed:', scope.type, error?.code || error?.name); }
   }

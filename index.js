@@ -309,8 +309,12 @@ process.on('unhandledRejection', (reason, promise) => {
 });
 
 require('./arenaDelivery').startArenaDelivery(process.env);
+require('./evolutionDelivery').startEvolutionDelivery(bot, process.env);
 require('./arenaCallbacks').registerArenaCallbacks(bot);
-require('./arenaDuels').registerArenaDuels(bot);
-require('./beastCards').registerBeastCards(bot);
-void require('./commandMenu').registerCommandMenu(bot);
+const arenaDuels = require('./arenaDuels').registerArenaDuels(bot);
+const beastCards = require('./beastCards').registerBeastCards(bot);
+void require('./commandMenu').registerCommandMenu(bot, process.env, {
+  beastCardChats: beastCards?.chatIds,
+  duelChats: arenaDuels?.chatIds,
+});
 

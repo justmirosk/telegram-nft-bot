@@ -1,3 +1,4 @@
+const { raidDamage } = require('./raidCompanionPower')
 const { randomInt } = require('node:crypto')
 const { DatabaseSync } = require('node:sqlite')
 
@@ -56,7 +57,7 @@ const schema = `
   ) STRICT;
 `
 
-function openBossRaid(filename, { live = false, now = Date.now, roll = () => randomInt(-10, 11), pickDamage = () => DAMAGE_ROLLS[randomInt(DAMAGE_ROLLS.length)] } = {}) {
+function openBossRaid(filename, { live = false, liveCompanionPower = false, now = Date.now, roll = () => randomInt(-10, 11), pickDamage = () => DAMAGE_ROLLS[randomInt(DAMAGE_ROLLS.length)] } = {}) {
   const cooldown = raidCooldownMs(live)
   const db = new DatabaseSync(filename)
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;')
@@ -100,7 +101,7 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
 
   // The adapter authenticates the Telegram reply and supplies verified link and chain evidence.
   // If the evidence lookup fails, omit it so the same message can be retried.
-  function attack({ chat, topic, post, message, player, evidence }) {
+  function attack({ chat, topic, post, message, player, evidence, winnerUsername }) {
     return transaction(() => {
       const raid = db.prepare('SELECT * FROM raids WHERE chat = ? AND topic = ? AND post = ?')
         .get(chat, topic, post)
@@ -139,6 +140,7 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
       if (entrant && at < entrant.last_hit + cooldown) {
         return record({ status: 'cooldown', nextAt: entrant.last_hit + cooldown })
       }
+      if (locked && liveCompanionPower && !evidence) return { status: 'retry' }
       if (!entrant && tribe !== null && typeof tribe !== 'string') return { status: 'retry' }
 
       const stepped = Boolean(db.prepare('SELECT 1 FROM raid_damage_rules WHERE raid = ?').get(raid.id))
@@ -146,7 +148,10 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
       const validRoll = stepped ? DAMAGE_ROLLS.includes(rolled) : Number.isInteger(rolled) && rolled >= -10 && rolled <= 10
       if (!validRoll) throw new RangeError('Invalid damage roll')
       const armor = raid.hp > raid.max_hp / 2 ? 10 : 0
-      const damage = Math.min(raid.hp, (stepped ? rolled : 110 + rolled) - armor)
+      const companionStage = live && !liveCompanionPower ? null : evidence?.companionStage ?? null
+      const base = stepped ? rolled : 110 + rolled
+      const { damage, bonus } = raidDamage(base, armor, raid.hp, companionStage)
+      const rawMiniBeanyDamage = Math.max(0, base - armor)
       const hp = raid.hp - damage
       const hits = (entrant?.hits ?? 0) + 1
       const stage = hp === 0 ? 'defeated' : hp <= raid.max_hp / 2 ? 'wounded' : 'attacking'
@@ -176,6 +181,8 @@ function openBossRaid(filename, { live = false, now = Date.now, roll = () => ran
         status: 'accepted', participationAwarded, token, rolled, armor, damage, previousHp: raid.hp, hp, stage, hits,
         nextAt: hp > 0 && cooldown > 0 ? at + cooldown : null,
         openingBlock: raid.opening_block, confirmedBlock,
+        ...(hp === 0 && typeof winnerUsername === 'string' && /^[a-z0-9_]{1,32}$/i.test(winnerUsername) ? { winnerUsername } : {}),
+        ...(bonus ? { companionBonus: bonus, rawMiniBeanyDamage, companionBeastId: evidence.companionBeastId } : {}),
       })
     })
   }

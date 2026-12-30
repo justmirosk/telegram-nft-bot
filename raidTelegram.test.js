@@ -72,7 +72,7 @@ function setup(t, { testChat = chat, testTopic = topic } = {}) {
     return events.get('callback_query')({ id, data: 'raid-hit', from: { id: player },
       message: { chat: { id: Number(testChat), type: 'supergroup' }, message_id: post, message_thread_id: thread } })
   }
-  return { bot, actions, errors, engine, evidence, privateMessage, groupMessage, pick, tap, launchOnce }
+  return { bot, actions, errors, engine, evidence, privateMessage, groupMessage, pick, tap, launchOnce, setClock: at => { clock = at } }
 }
 
 test('rehearsal launches in the test topic, selects a MiniBeany privately and changes artwork in place', async t => {
@@ -107,18 +107,16 @@ test('rehearsal launches in the test topic, selects a MiniBeany privately and ch
   await f.groupMessage('/attack', { player: 52, id: 27, at: 20_000, damageRoll: 5 })
   await f.groupMessage('/attack', { player: 53, id: 28, at: 60_000, damageRoll: -5 })
   assert.equal(f.actions.at(-1).media.media, 'wounded-photo')
-  await f.groupMessage('/attack', { id: 29, at: 299_000 })
-  assert.match(f.actions.at(-1).text, /1 second\./)
-  await f.groupMessage('/attack', { id: 30, at: 300_000 })
+  await f.groupMessage('/attack', { id: 30, at: 120_000 })
   await f.groupMessage('/attack', { player: 52, id: 31, at: 320_000, damageRoll: -10 })
   await f.groupMessage('/attack', { player: 53, id: 32, at: 360_000, damageRoll: 5 })
-  assert.match(f.actions.at(-2).text, /Victory for Polarim!/)
-  assert.match(f.actions.at(-2).text, /MiniBeany #066 dealt 90 damage/)
-  assert.match(f.actions.at(-2).text, /500 mock Lumens for Polarim/)
-  assert.equal(f.actions.at(-1).media.media, 'defeated-photo')
-  assert.ok(f.actions.at(-1).media.caption.includes('<i>Boss HP 0/600</i>\n' + '⬛'.repeat(10)))
-  assert.match(f.actions.at(-1).media.caption, /500 mock Lumens for Polarim/)
-  assert.deepEqual(f.actions.at(-1).options, { chat_id: chat, message_id: 20, reply_markup: { inline_keyboard: [] } })
+  const ending = f.actions.filter(action => action.type !== 'edit')
+  assert.match(ending.at(-1).text, /Victory for Polarim!/)
+  assert.match(ending.at(-1).text, /MiniBeany #066 dealt 90 damage/)
+  assert.match(ending.at(-1).text, /500 mock Lumens for Polarim/)
+  assert.equal(ending.at(-2).media, 'defeated-photo')
+  assert.ok(ending.at(-2).options.caption.includes('<i>Boss HP 0/600</i>\n' + '⬛'.repeat(10)))
+  assert.deepEqual(ending.at(-2).options.reply_parameters, { message_id: 20 })
   await f.groupMessage('/raid', { id: 33, at: 361_000 })
   assert.equal(f.actions.at(-1).options.reply_markup.inline_keyboard[0][0].url, 'https://t.me/c/123/41/20')
   assert.deepEqual(f.errors, [])
@@ -320,7 +318,7 @@ test('the Telegram and Web3 clients send the expected rehearsal requests over HT
   assert.equal(engine.latest(chat, topic).state, 'defeated')
 })
 
-test('the shared bot reuses a production Telegram link and reads Tribe from Preview', async () => {
+test('the shared bot reads linked wallet and Tribe from the shared account origin', async () => {
   const wallet = walletOf('51')
   const requests = []
   const adapter = createRaidEvidence({
@@ -341,7 +339,7 @@ test('the shared bot reuses a production Telegram link and reads Tribe from Prev
   assert.equal((await adapter.verify('51', '77', '42', wallet, true)).tribe, null)
   assert.deepEqual(requests, [
     ['https://www.beaniscrolls.com', '/api/connected-accounts/telegram/citizen', 'Bearer production-secret'],
-    ['https://gems-testnet.beaniscrolls.site', '/api/represented-tribe', undefined],
+    ['https://www.beaniscrolls.com', '/api/represented-tribe', undefined],
     ['https://www.beaniscrolls.com', '/api/connected-accounts/telegram/citizen', 'Bearer production-secret'],
   ])
 })
@@ -392,19 +390,14 @@ test('attack button is scoped to the boss post and records one participation rew
   await f.tap('first-hit')
   const hit = f.actions.find(action => action.type === 'message' && action.text.includes('dealt 100 damage'))
   assert.equal(hit.chat, Number(chat))
-  assert.equal(hit.text.split('\n')[2], 'Next attack in 5 minutes.')
+  assert.equal(hit.text.split('\n')[2], 'You can attack again now.')
   assert.ok(f.actions.at(-1).media.caption.includes('🟥'.repeat(8) + '⬛'.repeat(2)))
   assert.equal(hit.options.message_thread_id, 41)
   assert.deepEqual(hit.options.reply_parameters, { message_id: 20 })
   await f.tap('first-hit')
   assert.equal(f.engine.getRaid(raid.id).hp, 500)
   assert.equal(f.engine.participationPrizes(raid.id)[0].amount, 25)
-  await f.tap('cooldown')
-  const cooldown = f.actions.at(-1)
-  assert.equal(cooldown.type, 'message')
-  assert.match(cooldown.text, /Next attack in 300 seconds/)
-  assert.deepEqual(cooldown.options.reply_parameters, { message_id: 20 })
-  await f.groupMessage('/attack', { at: 300_000 })
+  await f.tap('second-hit')
   assert.equal(f.engine.getRaid(raid.id).hp, 400)
   assert.equal(f.engine.participationPrizes(raid.id).length, 1)
 })
@@ -556,14 +549,14 @@ test('victory photo replies to the boss and shows the fighter nickname and saved
   f.engine.launch({ id: 'victory', chat, topic, post: '20', closes: 3600000, openingBlock: '42',
     hp: 20, beast: '8', lumens: 200, display: { name: 'Cindermaw', attacking: 'alive', wounded: 'alive', defeated: 'defeated' } })
   await f.tap('victory')
-  const photo = f.actions.find(action => action.type === 'photo')
+  const photo = f.actions.find(action => action.type === 'photo' && action.media === image)
   assert.equal(photo.media, image)
   assert.equal(photo.options.message_thread_id, 41)
   assert.deepEqual(photo.options.reply_parameters, { message_id: 20 })
   assert.match(photo.options.caption, /Victory for Polarim!/)
   assert.match(photo.options.caption, /Ember &amp; Ash/)
   assert.match(photo.options.caption, /200 mock Lumens for Polarim/)
-  assert.equal(f.actions.at(-1).media.media, 'defeated')
+  assert.deepEqual(f.actions.filter(action => action.type === 'photo').map(action => action.media), ['defeated', image])
 })
 
 test('slow shared Telegram post edits do not hold player attack checks open', async t => {
@@ -578,6 +571,7 @@ test('slow shared Telegram post edits do not hold player attack checks open', as
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(f.engine.latest(chat, topic).hp, 400)
     assert.equal(f.actions.filter(action => /dealt 100 damage/.test(action.text || '')).length, 2)
+    f.setClock(120_000)
     const repeat = f.tap('busy-update-third', 51)
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(f.engine.latest(chat, topic).hp, 300)
@@ -585,4 +579,81 @@ test('slow shared Telegram post edits do not hold player attack checks open', as
     resolveEdit()
     await repeat
   } finally { resolveEdit(); await Promise.all([first, second]) }
+})
+
+test('rehearsal launch accepts an HP override for the configured test boss', async t => {
+  const f = setup(t)
+  await f.privateMessage('/raidadmin launch 0')
+  assert.match(f.actions.at(-1).text, /Choose a starting HP/)
+  await f.privateMessage('/raidadmin launch 300')
+  const raid = f.engine.latest(chat, topic)
+  assert.equal(raid.hp, 300)
+  assert.equal(raid.max_hp, 300)
+  assert.match(f.actions.find(action => action.type === 'photo').options.caption, /mock/)
+})
+
+test('rehearsal admin can recover a missing victory announcement only once', async t => {
+  const f = setup(t)
+  const wallet = walletOf('51')
+  f.engine.launch({ id: 'recover', chat, topic, post: '20', closes: 3600000, openingBlock: '42',
+    hp: 20, beast: '8', lumens: 200, display: { name: 'Cindermaw', attacking: 'alive', wounded: 'alive', defeated: 'defeated' } })
+  const hit = f.engine.attack({ chat, topic, post: '20', message: 'final', player: '51', winnerUsername: 'TestFighter', evidence: {
+    wallet, token: '77', openingBlock: '42', confirmedBlock: '43', openingOwner: wallet, confirmedOwner: wallet, tribe: 'polaris', companionStage: 0,
+  } })
+  assert.equal(hit.stage, 'defeated')
+  await f.privateMessage('/raidadmin finish')
+  assert.equal(f.actions[0].media, 'defeated')
+  assert.match(f.actions[0].options.caption, /Congrats @TestFighter!!!<\/b>\nCindermaw is defeated\./)
+  assert.equal(f.actions[1].chat, chat)
+  assert.match(f.actions[1].text, /Victory for Polarim/)
+  assert.match(f.actions[1].text, /Companion damage:<\/b> \+5/)
+  assert.match(f.actions[1].text, /Boss HP removed:<\/b> 20/)
+  await f.privateMessage('/raidadmin finish')
+  assert.equal(f.actions.filter(action => /Victory for Polarim/.test(action.text ?? '')).length, 1)
+  assert.match(f.actions.at(-1).text, /already posted/)
+})
+
+test('a stuck pinned-post edit does not prevent either finishing message', async t => {
+  const f = setup(t)
+  let releaseEdit
+  const editing = new Promise(resolve => { releaseEdit = resolve })
+  f.bot.editMessageMedia = () => editing
+  f.engine.launch({ id: 'blocked-edit', chat, topic, post: '20', closes: 3600000, openingBlock: '42',
+    hp: 130, beast: '8', lumens: 200, display: { name: 'Cindermaw', attacking: 'alive', wounded: 'alive', defeated: 'defeated' } })
+  const firstHit = f.tap('first')
+  let finishing
+  try {
+    await new Promise(resolve => setImmediate(resolve))
+    finishing = f.tap('finishing')
+    await new Promise(resolve => setImmediate(resolve))
+    const defeat = f.actions.findIndex(action => action.type === 'photo' && action.media === 'defeated')
+    const winner = f.actions.findIndex(action => /Victory for Polarim/.test(action.text ?? ''))
+    assert.ok(defeat >= 0 && winner > defeat)
+  } finally {
+    releaseEdit()
+    await Promise.all([firstHit, finishing])
+  }
+})
+
+test('live Companion Power uses fresh evidence after the two-minute attack cooldown', () => {
+  let clock = 0
+  const engine = openBossRaid(':memory:', { live: true, liveCompanionPower: true, now: () => clock, roll: () => 0 })
+  try {
+    engine.launch({ id: 'live-companion', chat, topic, post: '20', closes: 3_600_000, openingBlock: '42',
+      hp: 1000, beast: '8', lumens: 200 })
+    const wallet = walletOf('51')
+    const request = { chat, topic, post: '20', player: '51' }
+    const first = engine.attack({ ...request, message: 'first', evidence: {
+      wallet, token: '77', openingBlock: '42', confirmedBlock: '43', confirmedOwner: wallet, tribe: 'polaris',
+      companionStage: 0, companionBeastId: '4',
+    } })
+    assert.equal(first.companionBonus, 5)
+    clock = 119_999
+    assert.deepEqual(engine.attack({ ...request, message: 'early' }), { status: 'cooldown', nextAt: 120_000 })
+    clock = 120_000
+    assert.equal(engine.attack({ ...request, message: 'next' }).status, 'retry')
+    const next = engine.attack({ ...request, message: 'next', evidence: { companionStage: 2, companionBeastId: '4' } })
+    assert.equal(next.companionBonus, 15)
+    assert.equal(next.companionBeastId, '4')
+  } finally { engine.close() }
 })
