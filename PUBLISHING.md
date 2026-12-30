@@ -21,6 +21,13 @@ NFT commands are unchanged. Publishing is disabled unless explicitly enabled.
 7. Ensure the existing bot belongs to the group and may send text/photos there.
 8. Connect an authenticated client, then perform a deliberately approved test.
 
+Arena queued notifications are polled every minute on Production only by
+default. Set `ARENA_PREVIEW_NOTIFICATION_POLLING=true` on the existing bot service
+only for a deliberate gems-testnet integration test, then unset it or set it to
+`false` after testing. The setting controls only the Preview notification queue;
+it does not disable Production delivery, change battle rules, or delete queued
+test notifications. A worker restart applies the setting.
+
 No live message is sent by deployment or startup. GET `/health` returns only
 `{"ok":true}`. Do not expose the service over unencrypted HTTP.
 
