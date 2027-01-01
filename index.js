@@ -28,6 +28,40 @@ const nftService = new NFTService(rpcUrl, contractAddress);
 require('./lumenHunt').register(bot);
 require('./telegramLink').register(bot);
 require('./citizenCard').register(bot);
+
+ // Private Arena beta: fixed Telegram IDs, never usernames or group chats.
+ const arenaBetaIds = new Set([2046546971, 5210064048]);
+ const arenaBetaPending = new Set();
+ const arenaBetaPinned = new Set();
+ const arenaBetaFs = require('node:fs/promises');
+ async function pinArenaBeta(id) {
+   if (!arenaBetaIds.has(id) || arenaBetaPending.has(id) || arenaBetaPinned.has(id)) return;
+   arenaBetaPending.add(id);
+   try {
+     const dir = process.env.PUBLISH_STATE_DIR;
+     const marker = dir ? join(dir, 'arena-beta-pin-' + id + '.json') : null;
+     let messageId;
+     if (marker) {
+       try { messageId = JSON.parse(await arenaBetaFs.readFile(marker, 'utf8')).messageId; }
+       catch (e) { if (e.code !== 'ENOENT') throw e; }
+     }
+     if (!Number.isSafeInteger(messageId)) {
+       const sent = await bot.sendMessage(id, '⚔️ BeaniWorld Beast Arena — Private Beta\n\nOpen Arena to enter the Mini App. Practice mode only until live access is enabled.', {
+         reply_markup: { inline_keyboard: [[{ text: 'Open Arena', web_app: { url: 'https://arena-test.beaniscrolls.site' } }]] }
+       });
+       messageId = sent.message_id;
+       if (marker) await arenaBetaFs.writeFile(marker, JSON.stringify({messageId}), {mode:0o600});
+     }
+     await bot.pinChatMessage(id, messageId, {disable_notification:true});
+     arenaBetaPinned.add(id);
+   } catch (e) { console.warn('Arena beta pin failed', e.code || e.name); }
+   finally { arenaBetaPending.delete(id); }
+ }
+ bot.on('message', msg => {
+   if (msg.chat?.type === 'private' && msg.from?.id === msg.chat.id && arenaBetaIds.has(msg.from.id)) void pinArenaBeta(msg.from.id);
+ });
+ for (const id of arenaBetaIds) void pinArenaBeta(id);
+
 const liveRaidDb = process.env.PUBLISH_STATE_DIR ? join(process.env.PUBLISH_STATE_DIR, 'boss-raid-live.sqlite') : ''
 const raidArtworkRetention = require('./raidArtworkRetention').createRaidArtworkRetention([
   process.env.BOSS_RAID_DB_FILE, liveRaidDb,
