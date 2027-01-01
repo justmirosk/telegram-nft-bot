@@ -153,6 +153,9 @@ function startPublisher(bot, env = process.env, handleRaid, handleLiveRaid) {
         res.setHeader('WWW-Authenticate', `Bearer resource_metadata="${oauth.metadataUrl}", scope="publish:telegram"${req.headers.authorization ? ', error="invalid_token"' : ''}`);
         return reply(401, { error: 'OAuth authorization required' });
       }
+     } else if (pathname === '/arena-miniapp-verify') {
+      const linkKey = env.TELEGRAM_LINK_API_SECRET || '';
+      if (linkKey.length < 32 || !crypto.timingSafeEqual(crypto.createHash('sha256').update('Bearer '+linkKey).digest(), supplied)) return reply(401,{error:'Unauthorized'});
     } else if (!crypto.timingSafeEqual(secretHash, supplied)) return reply(401, { error: 'Unauthorized' });
     if (req.url === '/mcp' && req.headers.origin &&
         !String(env.PUBLISH_ALLOWED_ORIGINS || '').split(',').includes(req.headers.origin)) return reply(403, { error: 'Origin not allowed' });
