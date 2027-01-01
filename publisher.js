@@ -159,19 +159,37 @@ function startPublisher(bot, env = process.env, handleRaid, handleLiveRaid) {
     if (req.url === '/mcp' && req.method !== 'POST') return handleMcp(req, res);
     const raidHandler = req.url === '/boss-raid' ? handleRaid : req.url === '/boss-raid-live' ? handleLiveRaid : null;
     const raidRequest = Boolean(raidHandler);
-    if (req.method !== 'POST' || (!raidRequest && !['/publish', '/mcp'].includes(req.url))) return reply(404, { error: 'Not found' });
+    if (req.method !== 'POST' || (!raidRequest && !['/publish', '/mcp', '/arena-miniapp-verify'].includes(req.url))) return reply(404, { error: 'Not found' });
     if (!(req.headers['content-type'] || '').startsWith('application/json')) return reply(415, { error: 'Use application/json' });
     let bytes = 0;
     const chunks = [];
     try {
       for await (const chunk of req) {
         bytes += chunk.length;
-        if (bytes > (raidRequest ? 5_601_024 : 8 * 1024 * 1024)) { reply(413, { error: 'Request too large' }); req.destroy(); return; }
+        if (bytes > (req.url === '/arena-miniapp-verify' ? 12000 : raidRequest ? 5_601_024 : 8 * 1024 * 1024)) { reply(413, { error: 'Request too large' }); req.destroy(); return; }
         chunks.push(chunk);
       }
       let input;
       try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
       catch { return reply(400, { error: 'Invalid JSON' }); }
+      if (req.url === '/arena-miniapp-verify') {
+        const raw = input?.initData;
+        if (typeof raw !== 'string' || !raw || raw.length > 8192 || !env.TELEGRAM_BOT_TOKEN) return reply(401, {error:'Invalid login'});
+        const params = new URLSearchParams(raw);
+        if (new Set(params.keys()).size !== Array.from(params.keys()).length) return reply(401,{error:'Invalid login'});
+        const hash = params.get('hash') || '';
+        if (!/^[a-f0-9]{64}$/i.test(hash)) return reply(401,{error:'Invalid login'});
+        params.delete('hash');
+        const check = Array.from(params.entries()).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,v])=>k+'='+v).join('\n');
+        const secret = crypto.createHmac('sha256','WebAppData').update(env.TELEGRAM_BOT_TOKEN).digest();
+        if (!crypto.timingSafeEqual(crypto.createHmac('sha256',secret).update(check).digest(),Buffer.from(hash,'hex'))) return reply(401,{error:'Invalid login'});
+        const date = params.get('auth_date') || '';
+        const age = Math.floor(Date.now()/1000)-Number(date);
+        if (!/^\d{1,12}$/.test(date) || age < -30 || age > 300) return reply(401,{error:'Invalid login'});
+        let user; try {user=JSON.parse(params.get('user')||'null')} catch {return reply(401,{error:'Invalid login'})}
+        if (![2046546971,5210064048].includes(user?.id)) return reply(403,{error:'Beta access required'});
+        return reply(200,{telegramUserId:String(user.id)});
+      }
       if (raidRequest) { try { return await raidHandler(input, reply); } catch (error) { console.error('Raid request exception:', ['schedule','list-scheduled','cancel-scheduled','stage-artwork','launch'].includes(input?.action) ? input.action : 'other', error?.name, error?.code || '', String(error?.stack || '').split('\n').slice(1,4).join('\n')); if (!res.headersSent) return reply(500, { error: 'Raid server exception; check scheduled raids before retrying.' }); return; } }
       if (req.url === '/mcp') return await handleMcp(req, res, input);
       return await publish(input, reply);
