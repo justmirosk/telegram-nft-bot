@@ -30,7 +30,7 @@ require('./telegramLink').register(bot);
 require('./citizenCard').register(bot);
 
  // Private Arena beta: fixed Telegram IDs, never usernames or group chats.
- const arenaBetaIds = new Set([2046546971, 5210064048]);
+ const arenaBetaIds = new Set([2046546971, 5210064048, 5696664237]);
  const arenaBetaPending = new Set();
  const arenaBetaPinned = new Set();
  const arenaBetaFs = require('node:fs/promises');
