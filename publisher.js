@@ -190,7 +190,7 @@ function startPublisher(bot, env = process.env, handleRaid, handleLiveRaid) {
         const age = Math.floor(Date.now()/1000)-Number(date);
         if (!/^\d{1,12}$/.test(date) || age < -30 || age > 300) return reply(401,{error:'Invalid login'});
         let user; try {user=JSON.parse(params.get('user')||'null')} catch {return reply(401,{error:'Invalid login'})}
-        if (![2046546971,5210064048].includes(user?.id)) return reply(403,{error:'Beta access required'});
+        if (![2046546971,5210064048,5696664237].includes(user?.id)) return reply(403,{error:'Beta access required'});
         return reply(200,{telegramUserId:String(user.id)});
       }
       if (raidRequest) { try { return await raidHandler(input, reply); } catch (error) { console.error('Raid request exception:', ['schedule','list-scheduled','cancel-scheduled','stage-artwork','launch'].includes(input?.action) ? input.action : 'other', error?.name, error?.code || '', String(error?.stack || '').split('\n').slice(1,4).join('\n')); if (!res.headersSent) return reply(500, { error: 'Raid server exception; check scheduled raids before retrying.' }); return; } }
